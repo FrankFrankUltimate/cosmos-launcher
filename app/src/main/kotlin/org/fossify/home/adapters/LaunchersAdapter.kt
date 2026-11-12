@@ -115,11 +115,11 @@ class LaunchersAdapter(
 
                 setOnClickListener { itemClick(launcher) }
                 setOnLongClickListener {
-                    val location = IntArray(2)
-                    getLocationOnScreen(location)
+                    val iconLocation = IntArray(2)
+                    binding.launcherIcon.getLocationOnScreen(iconLocation)
                     allAppsListener.onAppLauncherLongPressed(
-                        x = (location[0] + width / 2).toFloat(),
-                        y = location[1].toFloat(),
+                        x = (iconLocation[0] + binding.launcherIcon.width / 2f),
+                        y = (iconLocation[1] + binding.launcherIcon.height / 2f),
                         appLauncher = launcher
                     )
                     true
