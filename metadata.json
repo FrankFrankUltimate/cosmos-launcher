@@ -1,0 +1,6 @@
+{
+  "name": "Fossify Launcher",
+  "description": "Customizable, open-source Android home screen launcher",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

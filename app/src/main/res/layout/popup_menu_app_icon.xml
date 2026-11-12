@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/popup_root"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:padding="8dp">
+
+    <org.fossify.home.views.CaretView
+        android:id="@+id/popup_caret_top"
+        android:layout_width="16dp"
+        android:layout_height="8dp"
+        android:layout_marginStart="24dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/popup_card"
+        android:layout_width="280dp"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:elevation="12dp">
+
+        <RelativeLayout
+            android:id="@+id/popup_header"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="12dp">
+
+            <TextView
+                android:id="@+id/popup_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_centerVertical="true"
+                android:layout_toStartOf="@+id/popup_info_button"
+                android:gravity="center"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="28dp"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/popup_info_button"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/app_info"
+                android:padding="6dp"
+                android:src="@drawable/ic_popup_info" />
+        </RelativeLayout>
+
+        <View
+            android:id="@+id/popup_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp" />
+
+        <LinearLayout
+            android:id="@+id/popup_actions_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:baselineAligned="false"
+            android:paddingTop="12dp"
+            android:paddingBottom="14dp" />
+
+        <View
+            android:id="@+id/popup_shortcuts_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/popup_shortcuts_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="4dp"
+            android:paddingBottom="6dp"
+            android:visibility="gone" />
+
+    </LinearLayout>
+
+    <org.fossify.home.views.CaretView
+        android:id="@+id/popup_caret_bottom"
+        android:layout_width="16dp"
+        android:layout_height="8dp"
+        android:layout_marginStart="24dp"
+        android:visibility="visible" />
+
+</LinearLayout>
