@@ -133,6 +133,8 @@ class AppIconPopupMenu(
                 ""
             }
         }
+        val customTypeface = org.fossify.commons.helpers.FontHelper.getTypeface(activity)
+        titleView.typeface = customTypeface
         titleView.setTextColor(textColor)
 
         // Header Info Button
@@ -162,8 +164,8 @@ class AppIconPopupMenu(
         when (gridItem.type) {
             ITEM_TYPE_ICON -> {
                 if (isOnAllAppsFragment) {
-                    // All Apps Actions: Select (pick up/add to home), Hide, Uninstall
-                    addAction(R.drawable.ic_popup_select, R.string.select, textColor) {
+                    // All Apps Actions: Add to Home (pick up/add to home/drag into folder), Hide, Uninstall
+                    addAction(R.drawable.ic_popup_select, R.string.add_to_home, textColor) {
                         onSelectClicked?.invoke()
                     }
                     addAction(R.drawable.ic_popup_hide, R.string.hide_icon, textColor) {
@@ -219,6 +221,7 @@ class AppIconPopupMenu(
 
         title.setText(titleRes)
         title.setTextColor(textColor)
+        title.typeface = org.fossify.commons.helpers.FontHelper.getTypeface(activity)
 
         actionView.setOnClickListener {
             listener.onAnyClick()

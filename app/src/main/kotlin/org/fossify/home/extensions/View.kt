@@ -1,11 +1,15 @@
 package org.fossify.home.extensions
 
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.view.RoundedCorner.POSITION_TOP_LEFT
 import android.view.RoundedCorner.POSITION_TOP_RIGHT
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import org.fossify.commons.R
 import org.fossify.commons.extensions.applyColorFilter
@@ -27,21 +31,36 @@ fun View.animateScale(
     }
 
 fun View.setupDrawerBackground() {
-    val backgroundColor = context.getProperBackgroundColor()
-    background = backgroundColor.toDrawable()
+    val baseColor = context.getProperBackgroundColor()
+    val isDark = try {
+        val uiModeDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        uiModeDark || ColorUtils.calculateLuminance(baseColor) < 0.5
+    } catch (e: Exception) {
+        false
+    }
+
+    // Frosted translucent acrylic background for blur effect
+    val frostedColor = if (isDark) {
+        Color.argb(215, 20, 20, 23)
+    } else {
+        Color.argb(218, 248, 249, 252)
+    }
 
     val insets = rootWindowInsets
     if (isSPlus() && insets != null) {
         val topRightCorner = insets.getRoundedCorner(POSITION_TOP_RIGHT)?.radius ?: 0
         val topLeftCorner = insets.getRoundedCorner(POSITION_TOP_LEFT)?.radius ?: 0
-        if (topRightCorner > 0 && topLeftCorner > 0) {
-            background = ResourcesCompat.getDrawable(
-                context.resources, R.drawable.bottom_sheet_bg, context.theme
-            ).apply {
-                (this as LayerDrawable)
-                    .findDrawableByLayerId(R.id.bottom_sheet_background)
-                    .applyColorFilter(backgroundColor)
-            }
+        val radius = maxOf(topRightCorner, topLeftCorner, (24 * resources.displayMetrics.density).toInt()).toFloat()
+        background = GradientDrawable().apply {
+            cornerRadii = floatArrayOf(
+                radius, radius,
+                radius, radius,
+                0f, 0f,
+                0f, 0f
+            )
+            setColor(frostedColor)
         }
+    } else {
+        background = frostedColor.toDrawable()
     }
 }

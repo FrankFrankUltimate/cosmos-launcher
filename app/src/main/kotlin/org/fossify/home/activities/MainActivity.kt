@@ -61,6 +61,11 @@ import org.fossify.commons.helpers.DARK_GREY
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isOreoMr1Plus
 import org.fossify.commons.helpers.isQPlus
+import org.fossify.commons.helpers.isSPlus
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.speech.RecognizerIntent
+import org.fossify.home.helpers.REQUEST_SPEECH_RECOGNIZE
 import org.fossify.home.BuildConfig
 import org.fossify.home.R
 import org.fossify.home.databinding.ActivityMainBinding
@@ -231,7 +236,7 @@ class MainActivity : SimpleActivity(), FlingListener {
             closeWidgetsFragment()
         }
 
-        binding.allAppsFragment.searchBar.closeSearch()
+        binding.allAppsFragment.root.onBackPressed()
 
         // scroll to first page when home button is pressed
         val alreadyOnHome = intent.flags and FLAG_ACTIVITY_BROUGHT_TO_FRONT == 0
@@ -372,6 +377,13 @@ class MainActivity : SimpleActivity(), FlingListener {
                             mActionOnAddShortcut?.invoke(shortcutId, label, icon)
                         }
                     }
+                }
+            }
+
+            REQUEST_SPEECH_RECOGNIZE -> {
+                if (resultCode == RESULT_OK && resultData != null) {
+                    val query = resultData.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: ""
+                    binding.allAppsFragment.root.setSearchQuery(query)
                 }
             }
         }
@@ -648,13 +660,23 @@ class MainActivity : SimpleActivity(), FlingListener {
             null
         )
 
+        if (fragment is AllAppsFragmentBinding && isSPlus()) {
+            try {
+                binding.homeScreenGrid.root.setRenderEffect(
+                    RenderEffect.createBlurEffect(30f, 30f, Shader.TileMode.CLAMP)
+                )
+            } catch (e: Exception) {
+                // Ignore if not supported
+            }
+        }
+
         if (
             fragment is AllAppsFragmentBinding
             && config.showSearchBar
             && config.autoShowKeyboardInAppDrawer
         ) {
             fragment.root.post {
-                showKeyboard(fragment.searchBar.binding.topToolbarSearch)
+                showKeyboard(fragment.searchPillInput)
             }
         }
 
@@ -668,6 +690,14 @@ class MainActivity : SimpleActivity(), FlingListener {
             duration = animationDuration
             interpolator = DecelerateInterpolator()
             start()
+        }
+
+        if (fragment is AllAppsFragmentBinding && isSPlus()) {
+            try {
+                binding.homeScreenGrid.root.setRenderEffect(null)
+            } catch (e: Exception) {
+                // Ignore
+            }
         }
 
         window.navigationBarColor = Color.TRANSPARENT
@@ -736,6 +766,13 @@ class MainActivity : SimpleActivity(), FlingListener {
     fun closeAppDrawer(delayed: Boolean = false) {
         if (isAllAppsFragmentExpanded()) {
             val close = {
+                if (isSPlus()) {
+                    try {
+                        binding.homeScreenGrid.root.setRenderEffect(null)
+                    } catch (e: Exception) {
+                        // Ignore
+                    }
+                }
                 binding.allAppsFragment.root.y = mScreenHeight.toFloat()
                 binding.allAppsFragment.allAppsGrid.scrollToPosition(0)
                 binding.allAppsFragment.root.touchDownY = -1

@@ -98,6 +98,7 @@ class HomeScreenMenuPopup(
 
         titleView.setText(R.string.home_screen_settings)
         titleView.setTextColor(textColor)
+        titleView.typeface = org.fossify.commons.helpers.FontHelper.getTypeface(activity)
         titleView.setPadding((16 * density).toInt(), 0, (16 * density).toInt(), 0)
         infoButton.visibility = View.GONE
 
@@ -121,6 +122,7 @@ class HomeScreenMenuPopup(
 
         title.setText(titleRes)
         title.setTextColor(textColor)
+        title.typeface = org.fossify.commons.helpers.FontHelper.getTypeface(activity)
 
         actionView.setOnClickListener {
             dismiss()
