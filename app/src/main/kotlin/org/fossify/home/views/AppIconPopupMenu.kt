@@ -23,6 +23,8 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat.Type
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.drawable.toDrawable
@@ -304,6 +306,9 @@ class AppIconPopupMenu(
         val density = activity.resources.displayMetrics.density
         val screenWidth = activity.resources.displayMetrics.widthPixels
         val screenHeight = activity.resources.displayMetrics.heightPixels
+        val insets = ViewCompat.getRootWindowInsets(anchorView)
+        val systemBars = insets?.getInsets(Type.systemBars() or Type.displayCutout())
+        val systemGestures = insets?.getInsets(Type.systemGestures())
 
         val location = IntArray(2)
         anchorView.getLocationOnScreen(location)
@@ -330,14 +335,20 @@ class AppIconPopupMenu(
         val caretX = (anchorCenterX - popupX - caretWidth / 2f).toInt()
             .coerceIn((24 * density).toInt(), measuredWidth - (24 * density).toInt() - caretWidth)
 
-        // Check if there is space above the icon
-        val statusBarHeight = getStatusBarHeight()
-        val spaceAbove = anchorY - measuredHeight - (4 * density).toInt()
+        // Keep the popup inside the visible area and choose the side with more room.
+        val edgeSpacing = (12 * density).toInt()
+        val topBound = max(getStatusBarHeight(), systemBars?.top ?: 0) + edgeSpacing
+        val bottomInset = max(systemBars?.bottom ?: 0, systemGestures?.bottom ?: 0)
+        val bottomBound = screenHeight - bottomInset - edgeSpacing
+        val gap = (4 * density).toInt()
+        val spaceAbove = anchorY - topBound - gap
+        val spaceBelow = bottomBound - anchorY - anchorView.height - gap
+        val showAbove = spaceAbove >= measuredHeight || spaceAbove >= spaceBelow
 
         val popupY: Int
-        if (spaceAbove >= statusBarHeight + (16 * density).toInt()) {
+        if (showAbove) {
             // Position above icon, caret at bottom pointing down
-            popupY = spaceAbove.toInt()
+            popupY = (anchorY - measuredHeight - gap).toInt().coerceAtLeast(topBound)
             caretTop.visibility = View.GONE
             caretBottom.visibility = View.VISIBLE
             (caretBottom.layoutParams as LinearLayout.LayoutParams).marginStart = caretX
@@ -345,7 +356,8 @@ class AppIconPopupMenu(
             popupCard.pivotY = measuredHeight.toFloat()
         } else {
             // Position below icon, caret at top pointing up
-            popupY = (anchorY + anchorView.height + (4 * density).toInt()).toInt()
+            popupY = (anchorY + anchorView.height + gap).toInt()
+                .coerceAtMost(bottomBound - measuredHeight)
             caretTop.visibility = View.VISIBLE
             caretBottom.visibility = View.GONE
             (caretTop.layoutParams as LinearLayout.LayoutParams).marginStart = caretX
