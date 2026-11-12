@@ -19,6 +19,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat.Type
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import org.fossify.commons.extensions.beGone
@@ -49,6 +51,7 @@ import org.fossify.home.models.HomeScreenGridItem
 import org.fossify.home.views.AllAppsOverflowMenuPopup
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
 
 class AllAppsFragment(
     context: Context,
@@ -77,6 +80,7 @@ class AllAppsFragment(
         this.binding = AllAppsFragmentBinding.bind(this)
 
         setupSearchPillTheme()
+        setupSearchPillWindowInsets()
         setupTopOverflowMenu()
         setupSearchPillListeners()
         setupViewPager()
@@ -92,6 +96,32 @@ class AllAppsFragment(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         setupDrawerBackground()
+    }
+
+    private fun setupSearchPillWindowInsets() {
+        val searchPill = binding.searchPillCard
+        val initialLayoutParams = searchPill.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val baseBottomMargin = initialLayoutParams.bottomMargin
+
+        ViewCompat.setOnApplyWindowInsetsListener(searchPill) { view, insets ->
+            val systemBars = insets.getInsets(Type.systemBars() or Type.displayCutout())
+            val gestures = insets.getInsets(Type.systemGestures())
+            val navigationBars = insets.getInsetsIgnoringVisibility(Type.navigationBars())
+            val bottomInset = max(systemBars.bottom, max(gestures.bottom, navigationBars.bottom))
+            val layoutParams = view.layoutParams as? ViewGroup.MarginLayoutParams
+
+            if (layoutParams != null) {
+                val bottomMargin = baseBottomMargin + bottomInset
+                if (layoutParams.bottomMargin != bottomMargin) {
+                    layoutParams.bottomMargin = bottomMargin
+                    view.layoutParams = layoutParams
+                }
+            }
+
+            insets
+        }
+
+        ViewCompat.requestApplyInsets(searchPill)
     }
 
     private fun isDarkTheme(): Boolean {
