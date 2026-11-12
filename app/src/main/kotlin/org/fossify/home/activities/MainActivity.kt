@@ -176,10 +176,7 @@ class MainActivity : SimpleActivity(), FlingListener {
         }
 
         binding.homeScreenGrid.root.itemLongClickListener = {
-            performItemLongClick(
-                x = binding.homeScreenGrid.root.getClickableRect(it).left.toFloat(),
-                clickedGridItem = it
-            )
+            performItemLongClick(it)
         }
 
         if (!isDefaultLauncher()) {
@@ -829,14 +826,12 @@ class MainActivity : SimpleActivity(), FlingListener {
         binding.homeScreenGrid.root.openFolder(folder)
     }
 
-    private fun performItemLongClick(x: Float, clickedGridItem: HomeScreenGridItem) {
+    private fun performItemLongClick(clickedGridItem: HomeScreenGridItem) {
         if (clickedGridItem.type == ITEM_TYPE_ICON || clickedGridItem.type == ITEM_TYPE_SHORTCUT || clickedGridItem.type == ITEM_TYPE_FOLDER) {
             binding.mainHolder.performHapticFeedback()
         }
 
-        val anchorY = binding.homeScreenGrid.root.sideMargins.top +
-                (clickedGridItem.top * binding.homeScreenGrid.root.cellHeight.toFloat())
-        showHomeIconMenu(x, anchorY, clickedGridItem, false)
+        showHomeIconMenu(0f, 0f, clickedGridItem, false)
     }
 
     fun showHomeIconMenu(
@@ -847,16 +842,29 @@ class MainActivity : SimpleActivity(), FlingListener {
     ) {
         binding.homeScreenGrid.root.hideResizeLines()
         mLongPressedIcon = gridItem
-        val anchorY = if (isOnAllAppsFragment || gridItem.type == ITEM_TYPE_WIDGET) {
-            val iconSize = realScreenSize.x / config.drawerColumnCount
-            y - iconSize / 2f
+
+        val anchorScreenPosition = if (isOnAllAppsFragment) {
+            Pair(x, y)
         } else {
-            val clickableRect = binding.homeScreenGrid.root.getClickableRect(gridItem)
-            clickableRect.top.toFloat() - binding.homeScreenGrid.root.getCurrentIconSize() / 2f
+            val grid = binding.homeScreenGrid.root
+            val clickableRect = grid.getClickableRect(gridItem)
+            val anchorY = if (gridItem.type == ITEM_TYPE_WIDGET) {
+                clickableRect.centerY().toFloat()
+            } else {
+                clickableRect.top + clickableRect.width() / 2f
+            }
+            val gridLocation = IntArray(2)
+            grid.getLocationOnScreen(gridLocation)
+            Pair(
+                gridLocation[0] + clickableRect.centerX().toFloat(),
+                gridLocation[1] + anchorY
+            )
         }
 
-        binding.homeScreenPopupMenuAnchor.x = x
-        binding.homeScreenPopupMenuAnchor.y = anchorY
+        val holderLocation = IntArray(2)
+        binding.mainHolder.getLocationOnScreen(holderLocation)
+        binding.homeScreenPopupMenuAnchor.x = anchorScreenPosition.first - holderLocation[0]
+        binding.homeScreenPopupMenuAnchor.y = anchorScreenPosition.second - holderLocation[1]
 
         if (mOpenPopupMenu == null) {
             mOpenPopupMenu = handleGridItemPopupMenu(
