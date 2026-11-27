@@ -45,4 +45,12 @@ class Config(context: Context) : BaseConfig(context) {
     var showHomeAppLabels: Boolean
         get() = prefs.getBoolean(SHOW_HOME_APP_LABELS, true)
         set(showHomeAppLabels) = prefs.edit().putBoolean(SHOW_HOME_APP_LABELS, showHomeAppLabels).apply()
+
+    var drawerSortOrder: Int
+        get() = prefs.getInt(DRAWER_SORT_ORDER, 0)
+        set(drawerSortOrder) = prefs.edit().putInt(DRAWER_SORT_ORDER, drawerSortOrder).apply()
+
+    var drawerCustomOrder: String
+        get() = prefs.getString(DRAWER_CUSTOM_ORDER, "") ?: ""
+        set(drawerCustomOrder) = prefs.edit().putString(DRAWER_CUSTOM_ORDER, drawerCustomOrder).apply()
 }

@@ -39,11 +39,19 @@ fun View.setupDrawerBackground() {
         false
     }
 
-    // Frosted translucent acrylic background for blur effect
-    val frostedColor = if (isDark) {
-        Color.argb(215, 20, 20, 23)
+    // Translucent frosted acrylic scrim so the blurred wallpaper background shines through
+    val frostedColor = if (isSPlus()) {
+        if (isDark) {
+            Color.argb(118, 16, 16, 20)
+        } else {
+            Color.argb(105, 245, 247, 252)
+        }
     } else {
-        Color.argb(218, 248, 249, 252)
+        if (isDark) {
+            Color.argb(200, 20, 20, 23)
+        } else {
+            Color.argb(200, 248, 249, 252)
+        }
     }
 
     val insets = rootWindowInsets

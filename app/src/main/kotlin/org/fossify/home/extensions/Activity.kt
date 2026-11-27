@@ -85,6 +85,8 @@ fun Activity.handleGridItemPopupMenu(
     isOnAllAppsFragment: Boolean,
     listener: ItemMenuListener,
     onSelectClicked: (() -> Unit)? = null,
+    anchorScreenRect: Rect? = null,
+    onRemoveFromFolderClicked: (() -> Unit)? = null,
 ): org.fossify.home.views.AppIconPopupMenu {
     return org.fossify.home.views.AppIconPopupMenu(
         activity = this,
@@ -93,6 +95,8 @@ fun Activity.handleGridItemPopupMenu(
         isOnAllAppsFragment = isOnAllAppsFragment,
         listener = listener,
         onSelectClicked = onSelectClicked,
+        anchorScreenRect = anchorScreenRect,
+        onRemoveFromFolderClicked = onRemoveFromFolderClicked,
     ).apply {
         show()
     }

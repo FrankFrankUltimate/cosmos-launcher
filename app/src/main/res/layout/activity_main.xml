@@ -22,6 +22,6 @@
         android:id="@+id/home_screen_popup_menu_anchor"
         android:layout_width="1dp"
         android:layout_height="1dp"
-        android:visibility="gone" />
+        android:visibility="invisible" />
 
 </RelativeLayout>

@@ -10,22 +10,19 @@ import org.fossify.commons.views.MyGridLayoutManager
 import org.fossify.home.R
 import org.fossify.home.activities.MainActivity
 import org.fossify.home.extensions.config
-import org.fossify.home.extensions.launchApp
 import org.fossify.home.interfaces.AllAppsListener
-import org.fossify.home.models.AppLauncher
-import kotlin.math.ceil
-import kotlin.math.min
+import org.fossify.home.models.DrawerItem
 
 class AllAppsPagerAdapter(
     private val activity: MainActivity,
     private val allAppsListener: AllAppsListener,
-    private val onAppClick: (AppLauncher) -> Unit
+    private val onItemClick: (DrawerItem) -> Unit
 ) : RecyclerView.Adapter<AllAppsPagerAdapter.PageViewHolder>() {
 
-    var items: List<AppLauncher> = emptyList()
+    var pages: List<List<DrawerItem>> = listOf(emptyList())
         @SuppressLint("NotifyDataSetChanged")
         set(value) {
-            field = value
+            field = if (value.isEmpty()) listOf(emptyList()) else value
             notifyDataSetChanged()
         }
 
@@ -41,10 +38,48 @@ class AllAppsPagerAdapter(
     val pageSize: Int
         get() = (rowsCount * columnCount).coerceAtLeast(1)
 
-    override fun getItemCount(): Int {
-        if (items.isEmpty()) return 1
-        return ceil(items.size.toFloat() / pageSize).toInt().coerceAtLeast(1)
+    var hiddenStableId: String? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                pageRecyclerViews.values.forEach { rv ->
+                    (rv.adapter as? DrawerItemsAdapter)?.hiddenStableId = value
+                }
+            }
+        }
+
+    var highlightedTargetStableId: String? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                pageRecyclerViews.values.forEach { rv ->
+                    (rv.adapter as? DrawerItemsAdapter)?.highlightedTargetStableId = value
+                }
+            }
+        }
+
+    private val pageRecyclerViews = mutableMapOf<Int, RecyclerView>()
+
+    fun getPageRecyclerView(pageIndex: Int): RecyclerView? = pageRecyclerViews[pageIndex]
+
+    fun updatePageItemsInPlace(newPages: List<List<DrawerItem>>) {
+        pages = newPages
     }
+
+    fun updateSinglePageInPlace(pageIndex: Int, pageItems: List<DrawerItem>, commitCallback: (() -> Unit)? = null) {
+        val rv = pageRecyclerViews[pageIndex]
+        val adapter = rv?.adapter as? DrawerItemsAdapter
+        if (adapter != null) {
+            adapter.hiddenStableId = hiddenStableId
+            adapter.highlightedTargetStableId = highlightedTargetStableId
+            adapter.submitDrawerList(pageItems, commitCallback)
+        } else {
+            notifyItemChanged(pageIndex)
+            commitCallback?.invoke()
+        }
+    }
+
+    override fun getItemCount(): Int = pages.size.coerceAtLeast(1)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageViewHolder {
         val view = LayoutInflater.from(parent.context).inflate(
@@ -54,40 +89,38 @@ class AllAppsPagerAdapter(
     }
 
     override fun onBindViewHolder(holder: PageViewHolder, position: Int) {
-        val start = position * pageSize
-        val end = min(start + pageSize, items.size)
-        val pageItems = if (start < items.size) {
-            items.subList(start, end)
-        } else {
-            emptyList()
-        }
-
+        pageRecyclerViews[position] = holder.pageGrid
+        val pageItems = pages.getOrElse(position) { emptyList() }
         holder.bind(pageItems)
     }
 
-    inner class PageViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-        private val pageGrid: RecyclerView = itemView.findViewById(R.id.page_grid)
+    override fun onViewRecycled(holder: PageViewHolder) {
+        super.onViewRecycled(holder)
+        val keysToRemove = pageRecyclerViews.entries.filter { it.value === holder.pageGrid }.map { it.key }
+        keysToRemove.forEach { pageRecyclerViews.remove(it) }
+    }
 
-        fun bind(pageItems: List<AppLauncher>) {
+    inner class PageViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val pageGrid: RecyclerView = itemView.findViewById(R.id.page_grid)
+
+        fun bind(pageItems: List<DrawerItem>) {
             var gridLayoutManager = pageGrid.layoutManager as? MyGridLayoutManager
             if (gridLayoutManager == null || gridLayoutManager.spanCount != columnCount) {
                 gridLayoutManager = MyGridLayoutManager(activity, columnCount)
                 pageGrid.layoutManager = gridLayoutManager
             }
 
-            var adapter = pageGrid.adapter as? LaunchersAdapter
+            var adapter = pageGrid.adapter as? DrawerItemsAdapter
             if (adapter == null) {
-                adapter = LaunchersAdapter(activity, allAppsListener) { launcher ->
-                    if (launcher is AppLauncher) {
-                        onAppClick(launcher)
-                    }
-                }
+                adapter = DrawerItemsAdapter(activity, allAppsListener, onItemClick)
                 pageGrid.itemAnimator = null
                 pageGrid.adapter = adapter
             }
 
+            adapter.hiddenStableId = hiddenStableId
+            adapter.highlightedTargetStableId = highlightedTargetStableId
             adapter.updateTextColor(activity.getProperTextColor())
-            adapter.submitList(pageItems.toMutableList())
+            adapter.submitDrawerList(pageItems)
         }
     }
 }

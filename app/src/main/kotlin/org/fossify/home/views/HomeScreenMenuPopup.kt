@@ -16,10 +16,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
+import android.os.Build
 import androidx.core.graphics.ColorUtils
 import org.fossify.commons.extensions.getProperBackgroundColor
+import org.fossify.commons.extensions.realScreenSize
 import org.fossify.home.R
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class HomeScreenMenuPopup(
     private val activity: Activity,
@@ -133,7 +137,13 @@ class HomeScreenMenuPopup(
 
     fun show() {
         val density = activity.resources.displayMetrics.density
-        val screenWidth = activity.resources.displayMetrics.widthPixels
+        val realSize = activity.realScreenSize
+        val screenWidth = realSize.x
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            setIsLaidOutInScreen(true)
+        }
+        isClippingEnabled = false
 
         val location = IntArray(2)
         anchorView.getLocationOnScreen(location)
@@ -141,40 +151,51 @@ class HomeScreenMenuPopup(
         val anchorY = location[1].toFloat()
 
         val cardWidthDp = if (showSetAsDefault) 300f else 280f
-        val cardWidthPx = min((cardWidthDp * density).toInt(), screenWidth - (32 * density).toInt())
+        val cardWidthPx = min((cardWidthDp * density).roundToInt(), screenWidth - (24 * density).roundToInt())
         popupCard.layoutParams.width = cardWidthPx
 
+        val rootPadLeft = rootLayout.paddingLeft
+        val rootPadRight = rootLayout.paddingRight
+        val rootPadTop = rootLayout.paddingTop
+        val rootPadBottom = rootLayout.paddingBottom
+
         rootLayout.measure(
-            View.MeasureSpec.makeMeasureSpec(cardWidthPx + (16 * density).toInt(), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(cardWidthPx + rootPadLeft + rootPadRight, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
 
         val measuredWidth = rootLayout.measuredWidth
         val measuredHeight = rootLayout.measuredHeight
 
-        val popupX = (anchorCenterX - measuredWidth / 2f).toInt()
-            .coerceIn((12 * density).toInt(), screenWidth - measuredWidth - (12 * density).toInt())
+        val edgeSpacing = (12 * density).roundToInt()
+        val minPopupX = edgeSpacing - rootPadLeft
+        val maxPopupX = max(minPopupX, screenWidth - edgeSpacing - measuredWidth + rootPadRight)
+        val popupX = (anchorCenterX - measuredWidth / 2f).roundToInt().coerceIn(minPopupX, maxPopupX)
 
-        val caretWidth = (16 * density).toInt()
-        val caretX = (anchorCenterX - popupX - caretWidth / 2f).toInt()
-            .coerceIn((24 * density).toInt(), measuredWidth - (24 * density).toInt() - caretWidth)
+        val caretWidth = (16 * density).roundToInt()
+        val caretHorizontalMargin = (20 * density).roundToInt()
+        val maxCaretX = max(caretHorizontalMargin, cardWidthPx - caretHorizontalMargin - caretWidth)
+        val caretX = (anchorCenterX - popupX - rootPadLeft - caretWidth / 2f).roundToInt()
+            .coerceIn(caretHorizontalMargin, maxCaretX)
 
         val statusBarHeight = getStatusBarHeight()
-        val spaceAbove = anchorY - measuredHeight - (4 * density).toInt()
+        val gap = (6 * density).roundToInt()
+        val visualHeight = measuredHeight - rootPadTop - rootPadBottom
+        val spaceAbove = anchorY - (statusBarHeight + edgeSpacing) - gap
 
         val popupY: Int
-        if (spaceAbove >= statusBarHeight + (16 * density).toInt()) {
-            popupY = spaceAbove.toInt()
+        if (spaceAbove >= visualHeight) {
+            popupY = (anchorY - gap - measuredHeight + rootPadBottom).roundToInt()
             caretTop.visibility = View.GONE
             caretBottom.visibility = View.VISIBLE
             (caretBottom.layoutParams as LinearLayout.LayoutParams).marginStart = caretX
-            popupCard.pivotY = measuredHeight.toFloat()
+            popupCard.pivotY = (measuredHeight - rootPadBottom).toFloat()
         } else {
-            popupY = (anchorY + anchorView.height + (4 * density).toInt()).toInt()
+            popupY = (anchorY + anchorView.height + gap - rootPadTop).roundToInt()
             caretTop.visibility = View.VISIBLE
             caretBottom.visibility = View.GONE
             (caretTop.layoutParams as LinearLayout.LayoutParams).marginStart = caretX
-            popupCard.pivotY = 0f
+            popupCard.pivotY = rootPadTop.toFloat()
         }
 
         popupCard.pivotX = (caretX + caretWidth / 2f)
@@ -182,7 +203,7 @@ class HomeScreenMenuPopup(
         popupCard.scaleY = 0.82f
         popupCard.alpha = 0f
 
-        showAtLocation(anchorView, Gravity.NO_GRAVITY, popupX, popupY)
+        showAtLocation(anchorView.rootView, Gravity.NO_GRAVITY, popupX, popupY)
 
         popupCard.animate()
             .scaleX(1f)

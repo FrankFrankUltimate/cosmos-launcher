@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Process
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -29,6 +30,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.drawable.toDrawable
 import org.fossify.commons.extensions.getProperBackgroundColor
+import org.fossify.commons.extensions.realScreenSize
 import org.fossify.home.R
 import org.fossify.home.extensions.canAppBeUninstalled
 import org.fossify.home.helpers.ITEM_TYPE_FOLDER
@@ -38,6 +40,7 @@ import org.fossify.home.interfaces.ItemMenuListener
 import org.fossify.home.models.HomeScreenGridItem
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class AppIconPopupMenu(
     private val activity: Activity,
@@ -45,7 +48,9 @@ class AppIconPopupMenu(
     private val gridItem: HomeScreenGridItem,
     private val isOnAllAppsFragment: Boolean,
     private val listener: ItemMenuListener,
-    private val onSelectClicked: (() -> Unit)? = null
+    private val onSelectClicked: (() -> Unit)? = null,
+    private val anchorScreenRect: Rect? = null,
+    private val onRemoveFromFolderClicked: (() -> Unit)? = null,
 ) : PopupWindow(activity) {
 
     private val rootLayout: View
@@ -166,12 +171,18 @@ class AppIconPopupMenu(
         when (gridItem.type) {
             ITEM_TYPE_ICON -> {
                 if (isOnAllAppsFragment) {
-                    // All Apps Actions: Add to Home (pick up/add to home/drag into folder), Hide, Uninstall
+                    // All Apps Actions: Add to Home, Remove from folder (if inside folder), Hide, Uninstall
                     addAction(R.drawable.ic_popup_select, R.string.add_to_home, textColor) {
                         onSelectClicked?.invoke()
                     }
-                    addAction(R.drawable.ic_popup_hide, R.string.hide_icon, textColor) {
-                        listener.hide(gridItem)
+                    if (onRemoveFromFolderClicked != null) {
+                        addAction(R.drawable.ic_popup_remove, R.string.remove_from_folder, textColor) {
+                            onRemoveFromFolderClicked.invoke()
+                        }
+                    } else {
+                        addAction(R.drawable.ic_popup_hide, R.string.hide_icon, textColor) {
+                            listener.hide(gridItem)
+                        }
                     }
                     if (activity.canAppBeUninstalled(gridItem.packageName) && gridItem.packageName != activity.packageName) {
                         addAction(R.drawable.ic_popup_uninstall, R.string.uninstall, textColor) {
@@ -197,8 +208,14 @@ class AppIconPopupMenu(
                 addAction(R.drawable.ic_popup_rename, org.fossify.commons.R.string.rename, textColor) {
                     listener.rename(gridItem)
                 }
-                addAction(R.drawable.ic_popup_remove, R.string.remove, textColor) {
-                    listener.remove(gridItem)
+                if (isOnAllAppsFragment) {
+                    addAction(R.drawable.ic_popup_remove, R.string.ungroup, textColor) {
+                        listener.remove(gridItem)
+                    }
+                } else {
+                    addAction(R.drawable.ic_popup_remove, R.string.remove, textColor) {
+                        listener.remove(gridItem)
+                    }
                 }
             }
             ITEM_TYPE_WIDGET -> {
@@ -304,65 +321,92 @@ class AppIconPopupMenu(
 
     fun show() {
         val density = activity.resources.displayMetrics.density
-        val screenWidth = activity.resources.displayMetrics.widthPixels
-        val screenHeight = activity.resources.displayMetrics.heightPixels
+        val realSize = activity.realScreenSize
+        val screenWidth = realSize.x
+        val screenHeight = realSize.y
         val insets = ViewCompat.getRootWindowInsets(anchorView)
         val systemBars = insets?.getInsets(Type.systemBars() or Type.displayCutout())
         val systemGestures = insets?.getInsets(Type.systemGestures())
 
-        val location = IntArray(2)
-        anchorView.getLocationOnScreen(location)
-        val anchorCenterX = location[0].toFloat() + anchorView.width / 2f
-        val anchorY = location[1].toFloat()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            setIsLaidOutInScreen(true)
+        }
+        isClippingEnabled = false
+
+        val targetRect = if (anchorScreenRect != null && !anchorScreenRect.isEmpty) {
+            anchorScreenRect
+        } else {
+            val location = IntArray(2)
+            anchorView.getLocationOnScreen(location)
+            Rect(
+                location[0],
+                location[1],
+                location[0] + anchorView.width,
+                location[1] + anchorView.height
+            )
+        }
+
+        val anchorCenterX = targetRect.exactCenterX()
 
         val cardWidthDp = 275f
-        val cardWidthPx = min((cardWidthDp * density).toInt(), screenWidth - (32 * density).toInt())
+        val cardWidthPx = min((cardWidthDp * density).roundToInt(), screenWidth - (24 * density).roundToInt())
         popupCard.layoutParams.width = cardWidthPx
 
+        val rootPadLeft = rootLayout.paddingLeft
+        val rootPadRight = rootLayout.paddingRight
+        val rootPadTop = rootLayout.paddingTop
+        val rootPadBottom = rootLayout.paddingBottom
+
         rootLayout.measure(
-            View.MeasureSpec.makeMeasureSpec(cardWidthPx + (16 * density).toInt(), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(cardWidthPx + rootPadLeft + rootPadRight, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
 
         val measuredWidth = rootLayout.measuredWidth
         val measuredHeight = rootLayout.measuredHeight
 
-        // Center card horizontally over anchor icon
-        val popupX = (anchorCenterX - measuredWidth / 2f).toInt()
-            .coerceIn((12 * density).toInt(), screenWidth - measuredWidth - (12 * density).toInt())
+        // Center card horizontally over anchor icon while keeping card cleanly within screen margins
+        val edgeSpacing = (12 * density).roundToInt()
+        val minPopupX = edgeSpacing - rootPadLeft
+        val maxPopupX = max(minPopupX, screenWidth - edgeSpacing - measuredWidth + rootPadRight)
+        val popupX = (anchorCenterX - measuredWidth / 2f).roundToInt().coerceIn(minPopupX, maxPopupX)
 
-        val caretWidth = (16 * density).toInt()
-        val caretX = (anchorCenterX - popupX - caretWidth / 2f).toInt()
-            .coerceIn((24 * density).toInt(), measuredWidth - (24 * density).toInt() - caretWidth)
+        // Align caret tip horizontally with exact center of app icon, accounting for rootLayout left padding
+        val caretWidth = (16 * density).roundToInt()
+        val caretHorizontalMargin = (20 * density).roundToInt()
+        val maxCaretX = max(caretHorizontalMargin, cardWidthPx - caretHorizontalMargin - caretWidth)
+        val caretX = (anchorCenterX - popupX - rootPadLeft - caretWidth / 2f).roundToInt()
+            .coerceIn(caretHorizontalMargin, maxCaretX)
 
-        // Keep the popup inside the visible area and choose the side with more room.
-        val edgeSpacing = (12 * density).toInt()
+        // Keep the popup inside the visible area and place caret tip cleanly above/below the icon rect
         val topBound = max(getStatusBarHeight(), systemBars?.top ?: 0) + edgeSpacing
         val bottomInset = max(systemBars?.bottom ?: 0, systemGestures?.bottom ?: 0)
         val bottomBound = screenHeight - bottomInset - edgeSpacing
-        val gap = (4 * density).toInt()
-        val spaceAbove = anchorY - topBound - gap
-        val spaceBelow = bottomBound - anchorY - anchorView.height - gap
-        val showAbove = spaceAbove >= measuredHeight || spaceAbove >= spaceBelow
+        val gap = (4 * density).roundToInt()
+        val visualHeight = measuredHeight - rootPadTop - rootPadBottom
+        val spaceAbove = targetRect.top - topBound - gap
+        val spaceBelow = bottomBound - targetRect.bottom - gap
+        val showAbove = spaceAbove >= visualHeight || spaceAbove >= spaceBelow
 
         val popupY: Int
         if (showAbove) {
-            // Position above icon, caret at bottom pointing down
-            popupY = (anchorY - measuredHeight - gap).toInt().coerceAtLeast(topBound)
+            // Caret tip sits at popupY + measuredHeight - rootPadBottom == targetRect.top - gap
+            popupY = (targetRect.top - gap - measuredHeight + rootPadBottom)
+                .coerceAtLeast(topBound - rootPadTop)
             caretTop.visibility = View.GONE
             caretBottom.visibility = View.VISIBLE
             (caretBottom.layoutParams as LinearLayout.LayoutParams).marginStart = caretX
 
-            popupCard.pivotY = measuredHeight.toFloat()
+            popupCard.pivotY = (measuredHeight - rootPadBottom).toFloat()
         } else {
-            // Position below icon, caret at top pointing up
-            popupY = (anchorY + anchorView.height + gap).toInt()
-                .coerceAtMost(bottomBound - measuredHeight)
+            // Caret tip sits at popupY + rootPadTop == targetRect.bottom + gap
+            popupY = (targetRect.bottom + gap - rootPadTop)
+                .coerceAtMost(bottomBound - measuredHeight + rootPadBottom)
             caretTop.visibility = View.VISIBLE
             caretBottom.visibility = View.GONE
             (caretTop.layoutParams as LinearLayout.LayoutParams).marginStart = caretX
 
-            popupCard.pivotY = 0f
+            popupCard.pivotY = rootPadTop.toFloat()
         }
 
         popupCard.pivotX = (caretX + caretWidth / 2f)
@@ -370,7 +414,7 @@ class AppIconPopupMenu(
         popupCard.scaleY = 0.82f
         popupCard.alpha = 0f
 
-        showAtLocation(anchorView, Gravity.NO_GRAVITY, popupX, popupY)
+        showAtLocation(anchorView.rootView, Gravity.NO_GRAVITY, popupX, popupY)
 
         popupCard.animate()
             .scaleX(1f)

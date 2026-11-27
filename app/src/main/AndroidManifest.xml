@@ -23,11 +23,11 @@
         android:required="false" />
 
     <application
-        android:name="org.fossify.commons.FossifyApp"
+        android:name=".LauncherApp"
         android:allowBackup="true"
         android:appCategory="productivity"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_launcher_name"
+        android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
@@ -70,12 +70,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name="org.fossify.commons.activities.AboutActivity"
-            android:exported="false"
-            android:label="@string/about"
-            android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
             android:name="org.fossify.commons.activities.CustomizationActivity"

@@ -2,6 +2,8 @@ package org.fossify.home.views
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.Keyframe
+import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.appwidget.AppWidgetHostView
@@ -29,6 +31,7 @@ import android.util.Size
 import android.util.SizeF
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.RelativeLayout
@@ -142,6 +145,12 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
     private var lastDockAnimTime = 0L
     private var dockShadowAnimatedX = -1f
     private var dockShadowAlpha = 0f
+
+    private var bouncingMenuItemId: Long? = null
+    private var menuBounceScale = 1f
+    private var menuBounceOffsetY = 0f
+    private var menuBounceAnimator: ValueAnimator? = null
+    private var menuBounceLoopAnimator: ValueAnimator? = null
 
     val appWidgetHost = MyAppWidgetHost(context, WIDGET_HOST_ID)
     private val appWidgetManager = AppWidgetManager.getInstance(context)
@@ -382,6 +391,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
     }
 
     fun itemDraggingStarted(draggedGridItem: HomeScreenGridItem) {
+        stopMenuIconBounce(immediate = true)
         draggedItem = draggedGridItem
 
         if (draggedGridItem.type == ITEM_TYPE_WIDGET) {
@@ -1778,6 +1788,191 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
         )
     }
 
+    fun getIconScreenRect(item: HomeScreenGridItem): Rect {
+        if (cells.isEmpty()) {
+            fillCellSizes()
+        }
+
+        val gridLoc = IntArray(2)
+        getLocationOnScreen(gridLoc)
+
+        if (item.type == ITEM_TYPE_WIDGET) {
+            val widgetView = widgetViews.firstOrNull { it.tag == item.widgetId }
+            if (widgetView != null) {
+                val widgetLoc = IntArray(2)
+                widgetView.getLocationOnScreen(widgetLoc)
+                return Rect(
+                    widgetLoc[0],
+                    widgetLoc[1],
+                    widgetLoc[0] + widgetView.width,
+                    widgetLoc[1] + widgetView.height
+                )
+            }
+            val widgetPos = calculateWidgetPos(item.getTopLeft(rowCount))
+            val currentViewPosition = pager.getCurrentViewPositionInFullPageSpace() * width.toFloat()
+            val left = (gridLoc[0] + widgetPos.x + width * item.page - currentViewPosition).roundToInt()
+            val top = gridLoc[1] + widgetPos.y
+            return Rect(
+                left,
+                top,
+                left + item.getWidthInCells() * cellWidth,
+                top + item.getHeightInCells() * cellHeight
+            )
+        }
+
+        val folder = currentlyOpenFolder
+        if (folder != null && item.parentId == folder.item.id) {
+            val itemRect = folder.getItemRect(item)
+            val drawableLeft = gridLoc[0] + itemRect.left + iconMargin
+            val drawableTop = gridLoc[1] + itemRect.top + iconMargin
+            val labelExtra = if (item.title.isNotEmpty() && context.config.showHomeAppLabels) {
+                (2 * (textPaint.fontMetrics.bottom - textPaint.fontMetrics.top)).roundToInt() + labelSideMargin
+            } else 0
+            return Rect(
+                drawableLeft,
+                drawableTop,
+                drawableLeft + iconSize,
+                drawableTop + iconSize + labelExtra
+            )
+        }
+
+        if (item.docked) {
+            val otherDocked = gridItems
+                .filter { it.docked && it.parentId == null && it.id != draggedItem?.id }
+                .sortedBy { it.left }
+            val totalCols = max(1, min(5, otherDocked.size))
+            val visualSlot = getVisualDockSlot(item)
+            val dockCell = getDockCellRect(visualSlot, totalCols)
+            val centerX = item.id?.let { dockItemAnimatedX[it] }
+                ?: (dockCell.centerX() + sideMargins.left).toFloat()
+            val drawableLeft = gridLoc[0] + (centerX - iconSize / 2f).roundToInt()
+            val drawableTop = gridLoc[1] + dockCellY + cellHeight - iconMargin - iconSize + sideMargins.top
+            return Rect(
+                drawableLeft,
+                drawableTop,
+                drawableLeft + iconSize,
+                drawableTop + iconSize
+            )
+        }
+
+        val cell = cells[item.getTopLeft(rowCount)] ?: return Rect(
+            gridLoc[0], gridLoc[1], gridLoc[0], gridLoc[1]
+        )
+        val currentViewPosition = pager.getCurrentViewPositionInFullPageSpace() * width.toFloat()
+        val pageOffset = (width * item.page - currentViewPosition).roundToInt()
+        val drawableLeft = gridLoc[0] + cell.left + sideMargins.left + iconMargin + pageOffset
+        val drawableTop = gridLoc[1] + cell.top + sideMargins.top + iconMargin
+        val labelExtra = if (item.title.isNotEmpty() && context.config.showHomeAppLabels) {
+            (2 * (textPaint.fontMetrics.bottom - textPaint.fontMetrics.top)).roundToInt() + labelSideMargin
+        } else 0
+
+        return Rect(
+            drawableLeft,
+            drawableTop,
+            drawableLeft + iconSize,
+            drawableTop + iconSize + labelExtra
+        )
+    }
+
+    fun startMenuIconBounce(item: HomeScreenGridItem) {
+        val itemId = item.id ?: return
+        stopMenuIconBounce(immediate = true)
+        bouncingMenuItemId = itemId
+
+        val density = resources.displayMetrics.density
+        val k0 = Keyframe.ofFloat(0f, 1.12f)
+        val k1 = Keyframe.ofFloat(0.24f, 0.89f)
+        val k2 = Keyframe.ofFloat(0.55f, 1.13f)
+        val k3 = Keyframe.ofFloat(0.78f, 0.97f)
+        val k4 = Keyframe.ofFloat(1f, 1.04f)
+
+        val ty0 = Keyframe.ofFloat(0f, 0f)
+        val ty1 = Keyframe.ofFloat(0.24f, 2f * density)
+        val ty2 = Keyframe.ofFloat(0.55f, -5f * density)
+        val ty3 = Keyframe.ofFloat(0.78f, 1f * density)
+        val ty4 = Keyframe.ofFloat(1f, -2f * density)
+
+        val pop = ValueAnimator.ofPropertyValuesHolder(
+            PropertyValuesHolder.ofKeyframe("scale", k0, k1, k2, k3, k4),
+            PropertyValuesHolder.ofKeyframe("offsetY", ty0, ty1, ty2, ty3, ty4)
+        ).apply {
+            duration = 380L
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                menuBounceScale = anim.getAnimatedValue("scale") as Float
+                menuBounceOffsetY = anim.getAnimatedValue("offsetY") as Float
+                redrawGrid()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (bouncingMenuItemId == itemId) {
+                        val loop = ValueAnimator.ofPropertyValuesHolder(
+                            PropertyValuesHolder.ofFloat("scale", 1.04f, 1.11f),
+                            PropertyValuesHolder.ofFloat("offsetY", -2f * density, -6f * density)
+                        ).apply {
+                            duration = 820L
+                            repeatMode = ValueAnimator.REVERSE
+                            repeatCount = ValueAnimator.INFINITE
+                            interpolator = AccelerateDecelerateInterpolator()
+                            addUpdateListener { anim ->
+                                menuBounceScale = anim.getAnimatedValue("scale") as Float
+                                menuBounceOffsetY = anim.getAnimatedValue("offsetY") as Float
+                                redrawGrid()
+                            }
+                        }
+                        menuBounceLoopAnimator = loop
+                        loop.start()
+                    }
+                }
+            })
+        }
+        menuBounceAnimator = pop
+        pop.start()
+    }
+
+    fun stopMenuIconBounce(immediate: Boolean = false) {
+        menuBounceAnimator?.cancel()
+        menuBounceAnimator = null
+        menuBounceLoopAnimator?.cancel()
+        menuBounceLoopAnimator = null
+
+        val activeId = bouncingMenuItemId ?: return
+        if (immediate) {
+            bouncingMenuItemId = null
+            menuBounceScale = 1f
+            menuBounceOffsetY = 0f
+            redrawGrid()
+            return
+        }
+
+        val startScale = menuBounceScale
+        val startOffset = menuBounceOffsetY
+        val settle = ValueAnimator.ofPropertyValuesHolder(
+            PropertyValuesHolder.ofFloat("scale", startScale, 1f),
+            PropertyValuesHolder.ofFloat("offsetY", startOffset, 0f)
+        ).apply {
+            duration = 220L
+            interpolator = OvershootInterpolator(1.6f)
+            addUpdateListener { anim ->
+                menuBounceScale = anim.getAnimatedValue("scale") as Float
+                menuBounceOffsetY = anim.getAnimatedValue("offsetY") as Float
+                redrawGrid()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (bouncingMenuItemId == activeId) {
+                        bouncingMenuItemId = null
+                        menuBounceScale = 1f
+                        menuBounceOffsetY = 0f
+                        redrawGrid()
+                    }
+                }
+            })
+        }
+        menuBounceAnimator = settle
+        settle.start()
+    }
+
     private fun isDraggingOverDock(): Boolean {
         if (draggedItem == null || draggedItem?.type == ITEM_TYPE_WIDGET || draggedItem?.type == ITEM_TYPE_FOLDER) {
             return false
@@ -1842,7 +2037,17 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
             drawableX + iconSize,
             drawableY + iconSize
         )
-        drawable?.draw(this)
+        if (bouncingMenuItemId != null && item.id == bouncingMenuItemId) {
+            val pivotX = drawableX + iconSize / 2f
+            val pivotY = drawableY + iconSize / 2f
+            withTranslation(0f, menuBounceOffsetY) {
+                withScale(menuBounceScale, menuBounceScale, pivotX, pivotY) {
+                    drawable?.draw(this)
+                }
+            }
+        } else {
+            drawable?.draw(this)
+        }
     }
 
     private fun dropItemIntoDock(
@@ -2343,7 +2548,22 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                 }
             }
 
-            drawable?.draw(this)
+            val isBouncing = bouncingMenuItemId != null && item.id == bouncingMenuItemId
+            val drawableCenterY = if (item.docked) {
+                dockCellY + cellHeight - iconMargin - iconSize / 2f + sideMargins.top
+            } else {
+                cell.top + iconMargin + iconSize / 2f
+            }
+            if (isBouncing) {
+                val pivotX = drawableX + iconSize / 2f
+                withTranslation(0f, menuBounceOffsetY) {
+                    withScale(menuBounceScale, menuBounceScale, pivotX, drawableCenterY) {
+                        drawable?.draw(this)
+                    }
+                }
+            } else {
+                drawable?.draw(this)
+            }
         }
     }
 

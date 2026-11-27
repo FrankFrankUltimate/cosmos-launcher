@@ -1,6 +1,16 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.konan.properties.Properties
+import org.objectweb.asm.AnnotationVisitor
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 import java.io.FileInputStream
 
 plugins {
@@ -31,6 +41,7 @@ android {
         targetSdk = project.libs.versions.app.build.targetSDK.get().toInt()
         versionName = project.property("VERSION_NAME").toString()
         versionCode = project.property("VERSION_CODE").toString().toInt()
+        applicationId = "com.frankfrankultimate.cosmoslauncher"
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
@@ -124,6 +135,115 @@ android {
         language {
             enableSplit = false
         }
+    }
+}
+
+abstract class DisableFossifyPackageChecksVisitorFactory :
+    AsmClassVisitorFactory<InstrumentationParameters.None> {
+
+    override fun createClassVisitor(
+        classContext: ClassContext,
+        nextClassVisitor: ClassVisitor
+    ): ClassVisitor {
+        val className = classContext.currentClassData.className
+        return object : ClassVisitor(instrumentationContext.apiVersion.get(), nextClassVisitor) {
+            override fun visitMethod(
+                access: Int,
+                name: String?,
+                descriptor: String?,
+                signature: String?,
+                exceptions: Array<out String>?
+            ): MethodVisitor? {
+                val mv = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
+                return when {
+                    className == "org.fossify.commons.extensions.ActivityKt" &&
+                        (name == "showModdedAppWarning" || name == "showSideloadingDialog") &&
+                        descriptor?.endsWith(")V") == true -> {
+                        object : MethodVisitor(api, null) {
+                            override fun visitParameter(paramName: String?, access: Int) {
+                                mv.visitParameter(paramName, access)
+                            }
+
+                            override fun visitAnnotation(desc: String?, visible: Boolean): AnnotationVisitor? {
+                                return mv.visitAnnotation(desc, visible)
+                            }
+
+                            override fun visitCode() {
+                                mv.visitCode()
+                                mv.visitInsn(Opcodes.RETURN)
+                                mv.visitMaxs(0, 1)
+                                mv.visitEnd()
+                            }
+                        }
+                    }
+
+                    className == "org.fossify.commons.extensions.ActivityKt" &&
+                        name == "checkAppSideloading" &&
+                        descriptor == "(Landroid/app/Activity;)Z" -> {
+                        object : MethodVisitor(api, null) {
+                            override fun visitParameter(paramName: String?, access: Int) {
+                                mv.visitParameter(paramName, access)
+                            }
+
+                            override fun visitAnnotation(desc: String?, visible: Boolean): AnnotationVisitor? {
+                                return mv.visitAnnotation(desc, visible)
+                            }
+
+                            override fun visitCode() {
+                                mv.visitCode()
+                                mv.visitInsn(Opcodes.ICONST_0)
+                                mv.visitInsn(Opcodes.IRETURN)
+                                mv.visitMaxs(1, 1)
+                                mv.visitEnd()
+                            }
+                        }
+                    }
+
+                    className == "org.fossify.commons.activities.BaseSimpleActivity" &&
+                        name == "onCreate" &&
+                        descriptor == "(Landroid/os/Bundle;)V" -> {
+                        object : MethodVisitor(api, mv) {
+                            override fun visitMethodInsn(
+                                opcode: Int,
+                                owner: String?,
+                                methodName: String?,
+                                methodDescriptor: String?,
+                                isInterface: Boolean
+                            ) {
+                                if (opcode == Opcodes.INVOKESTATIC &&
+                                    owner == "org/fossify/commons/extensions/ActivityKt" &&
+                                    methodName == "showModdedAppWarning"
+                                ) {
+                                    // Pop the BaseSimpleActivity receiver pushed onto the stack before INVOKESTATIC
+                                    super.visitInsn(Opcodes.POP)
+                                } else {
+                                    super.visitMethodInsn(opcode, owner, methodName, methodDescriptor, isInterface)
+                                }
+                            }
+                        }
+                    }
+
+                    else -> mv
+                }
+            }
+        }
+    }
+
+    override fun isInstrumentable(classData: ClassData): Boolean {
+        return classData.className == "org.fossify.commons.extensions.ActivityKt" ||
+            classData.className == "org.fossify.commons.activities.BaseSimpleActivity"
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.instrumentation.transformClassesWith(
+            DisableFossifyPackageChecksVisitorFactory::class.java,
+            InstrumentationScope.ALL
+        ) {}
+        variant.instrumentation.setAsmFramesComputationMode(
+            FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS
+        )
     }
 }
 

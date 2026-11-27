@@ -1,6 +1,7 @@
 package org.fossify.home.activities
 
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.WallpaperManager
 import android.app.WallpaperManager.OnColorsChangedListener
@@ -43,7 +44,6 @@ import androidx.core.view.isVisible
 import androidx.core.view.iterator
 import androidx.viewbinding.ViewBinding
 import kotlinx.collections.immutable.toImmutableList
-import org.fossify.commons.extensions.appLaunched
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getPopupMenuTheme
@@ -62,11 +62,8 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isOreoMr1Plus
 import org.fossify.commons.helpers.isQPlus
 import org.fossify.commons.helpers.isSPlus
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.speech.RecognizerIntent
 import org.fossify.home.helpers.REQUEST_SPEECH_RECOGNIZE
-import org.fossify.home.BuildConfig
 import org.fossify.home.R
 import org.fossify.home.databinding.ActivityMainBinding
 import org.fossify.home.databinding.AllAppsFragmentBinding
@@ -128,6 +125,8 @@ class MainActivity : SimpleActivity(), FlingListener {
 
     private var wallpaperColorChangeListener: OnColorsChangedListener? = null
     private var wallpaperSupportsDarkText: Boolean? = null
+    private var wallpaperBlurAnimator: ValueAnimator? = null
+    private var currentWallpaperBlurRadius = 0
 
     private lateinit var mDetector: GestureDetectorCompat
     private val binding by viewBinding(ActivityMainBinding::inflate)
@@ -137,6 +136,7 @@ class MainActivity : SimpleActivity(), FlingListener {
         private const val ANIMATION_DURATION = 150L
         private const val APP_DRAWER_CLOSE_DELAY = 300L
         private const val APP_DRAWER_STATE = "app_drawer_state"
+        private const val MAX_WALLPAPER_BLUR_RADIUS = 80
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,7 +144,6 @@ class MainActivity : SimpleActivity(), FlingListener {
 
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
-        appLaunched(BuildConfig.APPLICATION_ID)
         setupEdgeToEdge(
             padTopSystem = listOf(binding.allAppsFragment.root, binding.widgetsFragment.root),
             padBottomImeAndSystem = listOf(
@@ -426,6 +425,8 @@ class MainActivity : SimpleActivity(), FlingListener {
                 }
 
                 if (mLongPressedIcon != null && (mOpenPopupMenu != null) && hasFingerMoved) {
+                    binding.allAppsFragment.root.stopMenuIconBounce()
+                    binding.homeScreenGrid.root.stopMenuIconBounce(immediate = true)
                     mOpenPopupMenu?.dismiss()
                     mOpenPopupMenu = null
                     binding.homeScreenGrid.root.itemDraggingStarted(mLongPressedIcon!!)
@@ -452,6 +453,13 @@ class MainActivity : SimpleActivity(), FlingListener {
                             binding.allAppsFragment.root.y = min(
                                 a = max(0f, newY), b = mScreenHeight.toFloat()
                             )
+                            val progress = 1f - (binding.allAppsFragment.root.y / mScreenHeight.toFloat()).coerceIn(0f, 1f)
+                            binding.homeScreenGrid.root.animate().cancel()
+                            binding.homeScreenGrid.root.alpha = (1f - progress * 1.25f).coerceIn(0f, 1f)
+                            val scale = 1f - 0.05f * progress
+                            binding.homeScreenGrid.root.scaleX = scale
+                            binding.homeScreenGrid.root.scaleY = scale
+                            updateWallpaperBlur((MAX_WALLPAPER_BLUR_RADIUS * progress).toInt())
                         }
                     } else if (abs(diffX) > abs(diffY) && !mIgnoreXMoveEvents) {
                         mIgnoreYMoveEvents = true
@@ -640,6 +648,36 @@ class MainActivity : SimpleActivity(), FlingListener {
         mIgnoreUpEvent = false
     }
 
+    private fun updateWallpaperBlur(radius: Int) {
+        val clamped = radius.coerceIn(0, MAX_WALLPAPER_BLUR_RADIUS)
+        if (currentWallpaperBlurRadius == clamped) return
+        currentWallpaperBlurRadius = clamped
+        if (isSPlus()) {
+            try {
+                window.setBackgroundBlurRadius(clamped)
+            } catch (_: Exception) {
+                // Ignore if device disables cross-window blurs
+            }
+        }
+    }
+
+    private fun animateWallpaperBlur(targetRadius: Int, duration: Long) {
+        wallpaperBlurAnimator?.cancel()
+        if (!isSPlus()) return
+        if (duration <= 0L) {
+            updateWallpaperBlur(targetRadius)
+            return
+        }
+        wallpaperBlurAnimator = ValueAnimator.ofInt(currentWallpaperBlurRadius, targetRadius).apply {
+            this.duration = duration
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                updateWallpaperBlur(anim.animatedValue as Int)
+            }
+            start()
+        }
+    }
+
     private fun showFragment(fragment: ViewBinding, animationDuration: Long = ANIMATION_DURATION) {
         ObjectAnimator.ofFloat(fragment.root, "y", 0f).apply {
             duration = animationDuration
@@ -657,14 +695,16 @@ class MainActivity : SimpleActivity(), FlingListener {
             null
         )
 
-        if (fragment is AllAppsFragmentBinding && isSPlus()) {
-            try {
-                binding.homeScreenGrid.root.setRenderEffect(
-                    RenderEffect.createBlurEffect(30f, 30f, Shader.TileMode.CLAMP)
-                )
-            } catch (e: Exception) {
-                // Ignore if not supported
-            }
+        if (fragment is AllAppsFragmentBinding) {
+            binding.homeScreenGrid.root.animate().cancel()
+            binding.homeScreenGrid.root.animate()
+                .alpha(0f)
+                .scaleX(0.95f)
+                .scaleY(0.95f)
+                .setDuration(animationDuration)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+            animateWallpaperBlur(MAX_WALLPAPER_BLUR_RADIUS, animationDuration)
         }
 
         if (
@@ -689,12 +729,18 @@ class MainActivity : SimpleActivity(), FlingListener {
             start()
         }
 
-        if (fragment is AllAppsFragmentBinding && isSPlus()) {
-            try {
-                binding.homeScreenGrid.root.setRenderEffect(null)
-            } catch (e: Exception) {
-                // Ignore
-            }
+        if (fragment is AllAppsFragmentBinding) {
+            binding.allAppsFragment.root.stopMenuIconBounce()
+            binding.allAppsFragment.root.closeFolderOverlay(saveTitle = true, immediate = true)
+            binding.homeScreenGrid.root.animate().cancel()
+            binding.homeScreenGrid.root.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(animationDuration)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+            animateWallpaperBlur(0, animationDuration)
         }
 
         window.navigationBarColor = Color.TRANSPARENT
@@ -723,7 +769,7 @@ class MainActivity : SimpleActivity(), FlingListener {
         mIgnoreMoveEvents = true
         val clickedGridItem = binding.homeScreenGrid.root.isClickingGridItem(x.toInt(), y.toInt())
         if (clickedGridItem != null) {
-            performItemLongClick(x, clickedGridItem)
+            performItemLongClick(clickedGridItem)
             return
         }
 
@@ -763,17 +809,20 @@ class MainActivity : SimpleActivity(), FlingListener {
     fun closeAppDrawer(delayed: Boolean = false) {
         if (isAllAppsFragmentExpanded()) {
             val close = {
-                if (isSPlus()) {
-                    try {
-                        binding.homeScreenGrid.root.setRenderEffect(null)
-                    } catch (e: Exception) {
-                        // Ignore
-                    }
+                wallpaperBlurAnimator?.cancel()
+                updateWallpaperBlur(0)
+                binding.allAppsFragment.root.stopMenuIconBounce()
+                binding.allAppsFragment.root.closeFolderOverlay(saveTitle = true, immediate = true)
+                binding.homeScreenGrid.root.apply {
+                    animate().cancel()
+                    alpha = 1f
+                    scaleX = 1f
+                    scaleY = 1f
+                    fragmentCollapsed()
                 }
                 binding.allAppsFragment.root.y = mScreenHeight.toFloat()
                 binding.allAppsFragment.allAppsGrid.scrollToPosition(0)
                 binding.allAppsFragment.root.touchDownY = -1
-                binding.homeScreenGrid.root.fragmentCollapsed()
                 updateStatusBarIcons()
             }
             if (delayed) {
@@ -834,37 +883,83 @@ class MainActivity : SimpleActivity(), FlingListener {
         showHomeIconMenu(0f, 0f, clickedGridItem, false)
     }
 
+    fun dismissOpenPopupMenu() {
+        mOpenPopupMenu?.dismiss()
+        mOpenPopupMenu = null
+    }
+
+    fun redirectDrawerDragToHome(gridItem: HomeScreenGridItem, rawX: Float, rawY: Float) {
+        binding.allAppsFragment.root.stopMenuIconBounce()
+        binding.allAppsFragment.root.closeFolderOverlay(saveTitle = true, immediate = true)
+        binding.homeScreenGrid.root.stopMenuIconBounce(immediate = true)
+        dismissOpenPopupMenu()
+
+        mLongPressedIcon = gridItem
+        binding.homeScreenGrid.root.itemDraggingStarted(gridItem)
+
+        val holderLocation = IntArray(2)
+        binding.mainHolder.getLocationOnScreen(holderLocation)
+        val localX = (rawX - holderLocation[0]).toInt()
+        val localY = (rawY - holderLocation[1]).toInt()
+        binding.homeScreenGrid.root.draggedItemMoved(localX, localY)
+        hideFragment(binding.allAppsFragment)
+    }
+
+    fun draggedFromDrawerMoved(rawX: Float, rawY: Float) {
+        if (mLongPressedIcon == null) return
+        val holderLocation = IntArray(2)
+        binding.mainHolder.getLocationOnScreen(holderLocation)
+        val localX = (rawX - holderLocation[0]).toInt()
+        val localY = (rawY - holderLocation[1]).toInt()
+        binding.homeScreenGrid.root.draggedItemMoved(localX, localY)
+    }
+
+    fun draggedFromDrawerStopped() {
+        mTouchDownX = -1
+        mTouchDownY = -1
+        mIgnoreMoveEvents = false
+        mLongPressedIcon = null
+        mLastTouchCoords = Pair(-1f, -1f)
+        resetFragmentTouches()
+        binding.homeScreenGrid.root.itemDraggingStopped()
+    }
+
+    fun redirectDrawerDragAndAutoPlaceOnHome(gridItem: HomeScreenGridItem, rawX: Float, rawY: Float) {
+        redirectDrawerDragToHome(gridItem, rawX, rawY)
+        draggedFromDrawerStopped()
+    }
+
     fun showHomeIconMenu(
         x: Float,
         y: Float,
         gridItem: HomeScreenGridItem,
         isOnAllAppsFragment: Boolean,
+        anchorScreenRect: Rect? = null,
+        onRemoveFromFolderClicked: (() -> Unit)? = null,
     ) {
         binding.homeScreenGrid.root.hideResizeLines()
         mLongPressedIcon = gridItem
 
-        val anchorScreenPosition = if (isOnAllAppsFragment) {
-            Pair(x, y)
+        val resolvedRect = anchorScreenRect ?: if (isOnAllAppsFragment) {
+            null
         } else {
-            val grid = binding.homeScreenGrid.root
-            val clickableRect = grid.getClickableRect(gridItem)
-            val anchorY = if (gridItem.type == ITEM_TYPE_WIDGET) {
-                clickableRect.centerY().toFloat()
-            } else {
-                clickableRect.top + clickableRect.width() / 2f
-            }
-            val gridLocation = IntArray(2)
-            grid.getLocationOnScreen(gridLocation)
-            Pair(
-                gridLocation[0] + clickableRect.centerX().toFloat(),
-                gridLocation[1] + anchorY
-            )
+            binding.homeScreenGrid.root.getIconScreenRect(gridItem)
+        }
+
+        val anchorScreenPosition = if (resolvedRect != null) {
+            Pair(resolvedRect.exactCenterX(), resolvedRect.top.toFloat())
+        } else {
+            Pair(x, y)
         }
 
         val holderLocation = IntArray(2)
         binding.mainHolder.getLocationOnScreen(holderLocation)
         binding.homeScreenPopupMenuAnchor.x = anchorScreenPosition.first - holderLocation[0]
         binding.homeScreenPopupMenuAnchor.y = anchorScreenPosition.second - holderLocation[1]
+
+        if (!isOnAllAppsFragment && gridItem.type != ITEM_TYPE_WIDGET) {
+            binding.homeScreenGrid.root.startMenuIconBounce(gridItem)
+        }
 
         if (mOpenPopupMenu == null) {
             mOpenPopupMenu = handleGridItemPopupMenu(
@@ -873,11 +968,16 @@ class MainActivity : SimpleActivity(), FlingListener {
                 isOnAllAppsFragment = isOnAllAppsFragment,
                 listener = menuListener,
                 onSelectClicked = {
+                    binding.homeScreenGrid.root.stopMenuIconBounce(immediate = true)
+                    binding.allAppsFragment.root.stopMenuIconBounce()
+                    binding.allAppsFragment.root.closeFolderOverlay(saveTitle = true, immediate = true)
                     mOpenPopupMenu?.dismiss()
                     mOpenPopupMenu = null
                     binding.homeScreenGrid.root.itemDraggingStarted(gridItem)
                     hideFragment(binding.allAppsFragment)
-                }
+                },
+                anchorScreenRect = resolvedRect,
+                onRemoveFromFolderClicked = onRemoveFromFolderClicked,
             )
         }
     }
@@ -977,6 +1077,8 @@ class MainActivity : SimpleActivity(), FlingListener {
 
     val menuListener: ItemMenuListener = object : ItemMenuListener {
         override fun onAnyClick() {
+            binding.homeScreenGrid.root.stopMenuIconBounce()
+            binding.allAppsFragment.root.stopMenuIconBounce()
             resetFragmentTouches()
         }
 
@@ -985,7 +1087,11 @@ class MainActivity : SimpleActivity(), FlingListener {
         }
 
         override fun rename(gridItem: HomeScreenGridItem) {
-            renameItem(gridItem)
+            if (gridItem.type == ITEM_TYPE_FOLDER && isAllAppsFragmentExpanded()) {
+                binding.allAppsFragment.root.renameLongPressedFolder()
+            } else {
+                renameItem(gridItem)
+            }
         }
 
         override fun resize(gridItem: HomeScreenGridItem) {
@@ -997,7 +1103,11 @@ class MainActivity : SimpleActivity(), FlingListener {
         }
 
         override fun remove(gridItem: HomeScreenGridItem) {
-            binding.homeScreenGrid.root.removeAppIcon(gridItem)
+            if (gridItem.type == ITEM_TYPE_FOLDER && isAllAppsFragmentExpanded()) {
+                binding.allAppsFragment.root.ungroupLongPressedFolder()
+            } else {
+                binding.homeScreenGrid.root.removeAppIcon(gridItem)
+            }
         }
 
         override fun uninstall(gridItem: HomeScreenGridItem) {
@@ -1006,6 +1116,8 @@ class MainActivity : SimpleActivity(), FlingListener {
 
         override fun onDismiss() {
             mOpenPopupMenu = null
+            binding.homeScreenGrid.root.stopMenuIconBounce()
+            binding.allAppsFragment.root.stopMenuIconBounce()
             resetFragmentTouches()
         }
 

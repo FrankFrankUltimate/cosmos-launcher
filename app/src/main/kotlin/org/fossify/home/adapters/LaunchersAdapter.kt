@@ -1,12 +1,15 @@
 package org.fossify.home.adapters
 
 import android.annotation.SuppressLint
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
+import kotlin.math.roundToInt
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
@@ -115,12 +118,30 @@ class LaunchersAdapter(
 
                 setOnClickListener { itemClick(launcher) }
                 setOnLongClickListener {
-                    val iconLocation = IntArray(2)
-                    binding.launcherIcon.getLocationOnScreen(iconLocation)
+                    val holderLocation = IntArray(2)
+                    itemView.getLocationOnScreen(holderLocation)
+                    val sX = if (itemView.scaleX != 0f) itemView.scaleX else 1f
+                    val sY = if (itemView.scaleY != 0f) itemView.scaleY else 1f
+                    val unscaledLeft = holderLocation[0] - (1f - sX) * itemView.width / 2f
+                    val unscaledTop = holderLocation[1] - (1f - sY) * itemView.height / 2f
+
+                    val rect = Rect(
+                        (unscaledLeft + binding.launcherIcon.left + iconPadding).roundToInt(),
+                        (unscaledTop + binding.launcherIcon.top + iconPadding).roundToInt(),
+                        (unscaledLeft + binding.launcherIcon.right - iconPadding).roundToInt(),
+                        if (binding.launcherLabel.isVisible) {
+                            (unscaledTop + binding.launcherLabel.bottom).roundToInt()
+                        } else {
+                            (unscaledTop + binding.launcherIcon.bottom).roundToInt()
+                        }
+                    )
+
                     allAppsListener.onAppLauncherLongPressed(
-                        x = iconLocation[0] + binding.launcherIcon.width / 2f,
-                        y = iconLocation[1] + binding.launcherIcon.height / 2f,
-                        appLauncher = launcher
+                        x = rect.exactCenterX(),
+                        y = rect.top.toFloat(),
+                        appLauncher = launcher,
+                        anchorRect = rect,
+                        pressedView = itemView
                     )
                     true
                 }
@@ -128,7 +149,7 @@ class LaunchersAdapter(
                 setOnTouchListener { _, event ->
                     when (event.action) {
                         MotionEvent.ACTION_DOWN -> {
-                            binding.launcherIcon.drawable.alpha = LAUNCHER_ALPHA_PRESSED
+                            binding.launcherIcon.drawable?.alpha = LAUNCHER_ALPHA_PRESSED
                             animateScale(
                                 from = LAUNCHER_SCALE_NORMAL,
                                 to = LAUNCHER_SCALE_PRESSED,
@@ -138,12 +159,14 @@ class LaunchersAdapter(
 
                         MotionEvent.ACTION_UP,
                         MotionEvent.ACTION_CANCEL -> {
-                            binding.launcherIcon.drawable.alpha = LAUNCHER_ALPHA_NORMAL
-                            animateScale(
-                                from = LAUNCHER_SCALE_PRESSED,
-                                to = LAUNCHER_SCALE_NORMAL,
-                                duration = LAUNCHER_SCALE_DOWN_DURATION
-                            )
+                            binding.launcherIcon.drawable?.alpha = LAUNCHER_ALPHA_NORMAL
+                            if (!allAppsListener.isBounceActiveForView(itemView)) {
+                                animateScale(
+                                    from = LAUNCHER_SCALE_PRESSED,
+                                    to = LAUNCHER_SCALE_NORMAL,
+                                    duration = LAUNCHER_SCALE_DOWN_DURATION
+                                )
+                            }
                         }
                     }
                     false
