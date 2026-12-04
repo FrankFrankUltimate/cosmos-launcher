@@ -1,12 +1,7 @@
-# Fossify Launcher
+# Yeah i forked your public code so what lol
 
-<img alt="Logo" src="graphics/icon.webp" width="120" />
 
-<a href='https://play.google.com/store/apps/details?id=org.fossify.home'><img alt='Get it on Google Play' src='https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png' height=80/></a> <a href="https://f-droid.org/en/packages/org.fossify.home/"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on-en.svg" alt="Get it on F-Droid" height=80/></a> <a href="https://apt.izzysoft.de/fdroid/index/apk/org.fossify.home"><img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid" height=80/></a>
-
-Fossify Launcher is your gateway to a fast, personalized, and privacy-first home screen experience.
-No ads, no bloat – just a smooth, efficient launcher designed to fit your unique style and
-preferences.
+Fossify Launcher feature carryovers below
 
 **🚀 LIGHTNING-FAST NAVIGATION:**  
 Navigate your device with speed and precision. Fossify Launcher is optimized to be responsive and
@@ -34,14 +29,3 @@ Fossify Launcher is built on an open-source foundation, allowing you to review o
 fostering trust and a community committed to privacy.
 
 Find your balance of speed, customization, and privacy with Fossify Launcher.
-
-➡️ Explore more Fossify apps: https://www.fossify.org<br>
-➡️ Open-Source Code: https://www.github.com/FossifyOrg<br>
-➡️ Join the community on Reddit: https://www.reddit.com/r/Fossify<br>
-➡️ Connect on Telegram: https://t.me/Fossify
-
-<div align="center">
-<img alt="App image" src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_en-US.png" width="30%">
-<img alt="App image" src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_en-US.png" width="30%">
-<img alt="App image" src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_en-US.png" width="30%">
-</div>
