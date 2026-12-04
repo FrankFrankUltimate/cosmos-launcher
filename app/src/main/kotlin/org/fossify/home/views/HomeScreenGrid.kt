@@ -63,6 +63,8 @@ import org.fossify.home.databinding.HomeScreenGridBinding
 import org.fossify.home.extensions.config
 import org.fossify.home.extensions.getDrawableForPackageName
 import org.fossify.home.extensions.homeScreenGridItemsDB
+import org.fossify.home.helpers.DeviceTier
+import org.fossify.home.helpers.DisplayProfileHelper
 import org.fossify.home.helpers.ITEM_TYPE_FOLDER
 import org.fossify.home.helpers.ITEM_TYPE_ICON
 import org.fossify.home.helpers.ITEM_TYPE_SHORTCUT
@@ -85,14 +87,18 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
     private lateinit var binding: HomeScreenGridBinding
     private var columnCount = context.config.homeColumnCount
     private var rowCount = context.config.homeRowCount
+    private var maxDockItems = DisplayProfileHelper.getMaxDockItems(context)
     private var pageIndicatorsYPos = 0
     private val cells = mutableMapOf<Point, Rect>()
     private var dockCellY = 0
     var cellWidth = 0
     var cellHeight = 0
 
-    private var iconMargin =
-        (context.resources.getDimension(R.dimen.icon_side_margin) * 5 / columnCount).toInt()
+    private var iconMargin = computeIconMargin()
+    private var lastBarsLeft = 0
+    private var lastBarsTop = 0
+    private var lastBarsRight = 0
+    private var lastBarsBottom = 0
     private var labelSideMargin =
         context.resources.getDimension(org.fossify.commons.R.dimen.small_margin).toInt()
     private var roundedCornerRadius =
@@ -213,13 +219,16 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
             val gestures = insets.getInsets(Type.systemGestures())
             val navIgnoring = insets.getInsetsIgnoringVisibility(Type.navigationBars())
 
-            val sideMargin = context.resources
-                .getDimension(org.fossify.commons.R.dimen.normal_margin).toInt()
+            lastBarsLeft = bars.left
+            lastBarsRight = bars.right
+            lastBarsTop = bars.top
+            lastBarsBottom = max(bars.bottom, max(gestures.bottom, navIgnoring.bottom))
 
-            val newLeft   = sideMargin + bars.left
-            val newRight  = sideMargin + bars.right
-            val newTop    = bars.top
-            val newBottom = max(bars.bottom, max(gestures.bottom, navIgnoring.bottom))
+            val sideMargin = computeBaseSideMargin()
+            val newLeft = sideMargin + lastBarsLeft
+            val newRight = sideMargin + lastBarsRight
+            val newTop = lastBarsTop
+            val newBottom = lastBarsBottom
             val marginsChanged = sideMargins.left != newLeft
                     || sideMargins.top != newTop
                     || sideMargins.right != newRight
@@ -228,7 +237,10 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                 sideMargins.set(newLeft, newTop, newRight, newBottom)
                 cells.clear()
                 gridCenters.clear()
-                isFirstDraw = true
+                dockItemAnimatedX.clear()
+                dockShadowAnimatedX = -1f
+                dockShadowAlpha = 0f
+                lastDockAnimTime = 0L
                 redrawGrid()
             }
 
@@ -293,22 +305,67 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
         }
     }
 
-    fun resizeGrid(newRowCount: Int, newColumnCount: Int) {
-        if (columnCount != newColumnCount || rowCount != newRowCount) {
-            rowCount = newRowCount
-            columnCount = newColumnCount
+    private fun computeIconMargin(): Int {
+        val density = context.resources.displayMetrics.density
+        return (context.resources.getDimension(R.dimen.icon_side_margin) * 5 / columnCount.coerceAtLeast(1))
+            .toInt()
+            .coerceAtLeast((3f * density).toInt())
+    }
+
+    private fun computeBaseSideMargin(): Int {
+        val density = context.resources.displayMetrics.density
+        return when (DisplayProfileHelper.detectDeviceTier(context)) {
+            DeviceTier.PHONE -> context.resources.getDimension(org.fossify.commons.R.dimen.normal_margin).toInt()
+            DeviceTier.TABLET_8_INCH -> (24f * density).toInt()
+            DeviceTier.TABLET_11_INCH -> (32f * density).toInt()
+        }
+    }
+
+    fun updateDisplayProfile() {
+        maxDockItems = DisplayProfileHelper.getMaxDockItems(context)
+        iconMargin = computeIconMargin()
+        val baseMargin = computeBaseSideMargin()
+        sideMargins.set(
+            baseMargin + lastBarsLeft,
+            lastBarsTop,
+            baseMargin + lastBarsRight,
+            lastBarsBottom
+        )
+        cells.clear()
+        gridCenters.clear()
+        dockItemAnimatedX.clear()
+        dockShadowAnimatedX = -1f
+        dockShadowAlpha = 0f
+        lastDockAnimTime = 0L
+        redrawGrid()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if ((w != oldw || h != oldh) && w > 0 && h > 0) {
             cells.clear()
             gridCenters.clear()
             dockItemAnimatedX.clear()
             dockShadowAnimatedX = -1f
             dockShadowAlpha = 0f
             lastDockAnimTime = 0L
-            iconMargin =
-                (context.resources.getDimension(R.dimen.icon_side_margin) * 5 / columnCount).toInt()
+            redrawGrid()
+        }
+    }
+
+    fun resizeGrid(newRowCount: Int, newColumnCount: Int) {
+        if (columnCount != newColumnCount || rowCount != newRowCount) {
+            rowCount = newRowCount
+            columnCount = newColumnCount
+            maxDockItems = DisplayProfileHelper.getMaxDockItems(context)
+            cells.clear()
+            gridCenters.clear()
+            dockItemAnimatedX.clear()
+            dockShadowAnimatedX = -1f
+            dockShadowAlpha = 0f
+            lastDockAnimTime = 0L
+            iconMargin = computeIconMargin()
             isFirstDraw = true
-            gridItems.filter { it.type == ITEM_TYPE_WIDGET }.forEach {
-                appWidgetHost.deleteAppWidgetId(it.widgetId)
-            }
             widgetViews.forEach { removeView(it) }
             widgetViews.clear()
             redrawGrid()
@@ -727,7 +784,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
             val otherDocked = gridItems
                 .filter { it.docked && it.parentId == null && it.id != draggedItem?.id }
                 .sortedBy { it.left }
-            if (otherDocked.size < 5) {
+            if (otherDocked.size < maxDockItems) {
                 val targetTotal = otherDocked.size + 1
                 val hoverSlot = getDockHoverSlot(targetTotal)
                 val dropScreenX = draggedItemCurrentCoords.first.toFloat()
@@ -1335,11 +1392,12 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
             .sortedBy { it.left }
 
         val otherDocked = dockedItems.filter { it.id != draggedItem?.id }
-        val targetDockTotal = if (isDraggingOverDock() && otherDocked.size < 5) {
+        val targetDockTotal = if (isDraggingOverDock() && otherDocked.size < maxDockItems) {
             otherDocked.size + 1
         } else {
-            max(1, min(5, dockedItems.size))
+            max(1, min(maxDockItems, dockedItems.size))
         }
+        val dockIconSize = getDockIconSize(targetDockTotal)
 
         val currentDockedIds = dockedItems.mapNotNull { it.id }.toSet()
         dockItemAnimatedX.keys.retainAll(currentDockedIds)
@@ -1375,7 +1433,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                 targetCenterX
             }
 
-            canvas.drawDockItemAt(item, currentCenterX)
+            canvas.drawDockItemAt(item, currentCenterX, dockIconSize)
         }
 
         if (pager.isAnimatingPageChange()) {
@@ -1425,10 +1483,14 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                 }
         } else {
             gridItems
-                .filter { it.type == ITEM_TYPE_WIDGET && !it.outOfBounds() }
+                .filter { it.type == ITEM_TYPE_WIDGET }
                 .forEach { item ->
-                    widgetViews.firstOrNull { it.tag == item.widgetId }?.also {
-                        updateWidgetPositionAndSize(it, item)
+                    val widgetView = widgetViews.firstOrNull { it.tag == item.widgetId }
+                    if (item.outOfBounds()) {
+                        widgetView?.beGone()
+                    } else if (widgetView != null) {
+                        widgetView.beVisible()
+                        updateWidgetPositionAndSize(widgetView, item)
                     }
                 }
         }
@@ -1529,7 +1591,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                     }
                     val cellSize = folder.getCellSize()
 
-                    val shadowX = center.second - cellSize / 2 + iconMargin + iconSize / 2f
+                    val shadowX = center.second.toFloat()
                     val shadowY = center.third - cellSize / 2 + iconMargin + iconSize / 2
 
                     canvas.drawCircle(
@@ -1542,12 +1604,13 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                     val otherDocked = gridItems
                         .filter { it.docked && it.parentId == null && it.id != draggedItem?.id }
                         .sortedBy { it.left }
-                    if (otherDocked.size < 5) {
+                    if (otherDocked.size < maxDockItems) {
                         val targetTotal = otherDocked.size + 1
+                        val dockIconSize = getDockIconSize(targetTotal)
                         val hoverSlot = getDockHoverSlot(targetTotal)
                         val dockCell = getDockCellRect(hoverSlot, targetTotal)
                         val targetShadowX = dockCell.centerX().toFloat() + sideMargins.left
-                        val shadowY = dockCellY + cellHeight - iconMargin - iconSize / 2f + sideMargins.top
+                        val shadowY = dockCellY + cellHeight - iconMargin - dockIconSize / 2f + sideMargins.top
 
                         if (dockShadowAnimatedX < 0f) {
                             dockShadowAnimatedX = targetShadowX
@@ -1571,7 +1634,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                         val originalAlpha = dragShadowCirclePaint.alpha
                         dragShadowCirclePaint.alpha = (originalAlpha * dockShadowAlpha).toInt().coerceIn(0, 255)
                         canvas.drawCircle(
-                            dockShadowAnimatedX, shadowY, iconSize / 2f, dragShadowCirclePaint
+                            dockShadowAnimatedX, shadowY, dockIconSize / 2f, dragShadowCirclePaint
                         )
                         dragShadowCirclePaint.alpha = originalAlpha
                     }
@@ -1579,11 +1642,13 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                     if (dockShadowAlpha > 0.02f) {
                         dockShadowAlpha += (0f - dockShadowAlpha) * animFactor
                         isDockAnimating = true
-                        val shadowY = dockCellY + cellHeight - iconMargin - iconSize / 2f + sideMargins.top
+                        val fallbackTotal = max(1, min(maxDockItems, otherDocked.size))
+                        val dockIconSize = getDockIconSize(fallbackTotal)
+                        val shadowY = dockCellY + cellHeight - iconMargin - dockIconSize / 2f + sideMargins.top
                         val originalAlpha = dragShadowCirclePaint.alpha
                         dragShadowCirclePaint.alpha = (originalAlpha * dockShadowAlpha).toInt().coerceIn(0, 255)
                         canvas.drawCircle(
-                            dockShadowAnimatedX, shadowY, iconSize / 2f, dragShadowCirclePaint
+                            dockShadowAnimatedX, shadowY, dockIconSize / 2f, dragShadowCirclePaint
                         )
                         dragShadowCirclePaint.alpha = originalAlpha
                     } else {
@@ -1598,7 +1663,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                     val gridCells = center?.let { getClosestGridCells(it) }
                     if (gridCells != null) {
                         cells[gridCells]?.let { cell ->
-                            val shadowX = cell.left + iconMargin + iconSize / 2f + sideMargins.left
+                            val shadowX = cell.centerX().toFloat() + sideMargins.left
                             val shadowY = if (gridCells.y == rowCount - 1) {
                                 cellHeight - iconMargin - iconSize / 2f
                             } else {
@@ -1698,15 +1763,23 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
         } else {
             0
         }
-        iconSize = min(cellWidth, cellHeight) - 2 * iconMargin
+        val rawIconSize = min(cellWidth, cellHeight) - 2 * iconMargin
+        val landscapeLabelCap = if (cellWidth > cellHeight && context.config.showHomeAppLabels) {
+            val labelHeight = (2 * (textPaint.fontMetrics.bottom - textPaint.fontMetrics.top)).roundToInt() + labelSideMargin
+            (cellHeight - iconMargin - labelHeight).coerceAtLeast((24f * resources.displayMetrics.density).toInt())
+        } else {
+            rawIconSize
+        }
+        iconSize = min(rawIconSize, landscapeLabelCap).coerceAtLeast(16)
         pageIndicatorsYPos = (rowCount - 1) * cellHeight + extraYMargin
+        val gridStartX = (getFakeWidth() - columnCount * cellWidth) / 2
         for (i in 0 until columnCount) {
             for (j in 0 until rowCount) {
                 val yMarginToAdd = if (j == rowCount - 1) 0 else extraYMargin
                 val rect = Rect(
-                    i * cellWidth + extraXMargin,
+                    gridStartX + i * cellWidth + extraXMargin,
                     j * cellHeight + yMarginToAdd,
-                    (i + 1) * cellWidth - extraXMargin,
+                    gridStartX + (i + 1) * cellWidth - extraXMargin,
                     (j + 1) * cellHeight - yMarginToAdd,
                 )
                 cells[Point(i, j)] = rect
@@ -1744,17 +1817,18 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
         val clickableTop: Int
         if (folder != null && item.parentId == folder.item.id) {
             val itemRect = folder.getItemRect(item)
-            clickableLeft = itemRect.left
+            clickableLeft = itemRect.centerX() - (iconSize / 2 + iconMargin)
             clickableTop = itemRect.top - iconMargin
         } else if (item.docked) {
             val otherDocked = gridItems
                 .filter { it.docked && it.parentId == null && it.id != draggedItem?.id }
                 .sortedBy { it.left }
-            val totalCols = if (isDraggingOverDock() && otherDocked.size < 5) {
+            val totalCols = if (isDraggingOverDock() && otherDocked.size < maxDockItems) {
                 otherDocked.size + 1
             } else {
-                max(1, min(5, otherDocked.size))
+                max(1, min(maxDockItems, otherDocked.size))
             }
+            val dockIconSize = getDockIconSize(totalCols)
             val visualSlot = getVisualDockSlot(item)
             val dockCell = getDockCellRect(visualSlot, totalCols)
             val animatedCenterX = item.id?.let { dockItemAnimatedX[it] }
@@ -1763,16 +1837,16 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
             } else {
                 dockCell.left + sideMargins.left
             }
-            clickableTop = dockCellY + cellHeight - iconSize - iconMargin + sideMargins.top
+            clickableTop = dockCellY + cellHeight - dockIconSize - iconMargin + sideMargins.top
             return Rect(
                 clickableLeft,
                 clickableTop,
                 clickableLeft + dockCell.width(),
-                clickableTop + iconSize + 2 * iconMargin
+                clickableTop + dockIconSize + 2 * iconMargin
             )
         } else {
             val cell = cells[item.getTopLeft(rowCount)] ?: return Rect(0, 0, 0, 0)
-            clickableLeft = cell.left + sideMargins.left
+            clickableLeft = cell.centerX() + sideMargins.left - (iconSize / 2 + iconMargin)
             clickableTop = cell.top - iconMargin + sideMargins.top
         }
         val additionalHeight = if (!item.docked && context.config.showHomeAppLabels) {
@@ -1823,7 +1897,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
         val folder = currentlyOpenFolder
         if (folder != null && item.parentId == folder.item.id) {
             val itemRect = folder.getItemRect(item)
-            val drawableLeft = gridLoc[0] + itemRect.left + iconMargin
+            val drawableLeft = gridLoc[0] + itemRect.centerX() - iconSize / 2
             val drawableTop = gridLoc[1] + itemRect.top + iconMargin
             val labelExtra = if (item.title.isNotEmpty() && context.config.showHomeAppLabels) {
                 (2 * (textPaint.fontMetrics.bottom - textPaint.fontMetrics.top)).roundToInt() + labelSideMargin
@@ -1840,18 +1914,19 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
             val otherDocked = gridItems
                 .filter { it.docked && it.parentId == null && it.id != draggedItem?.id }
                 .sortedBy { it.left }
-            val totalCols = max(1, min(5, otherDocked.size))
+            val totalCols = max(1, min(maxDockItems, otherDocked.size))
+            val dockIconSize = getDockIconSize(totalCols)
             val visualSlot = getVisualDockSlot(item)
             val dockCell = getDockCellRect(visualSlot, totalCols)
             val centerX = item.id?.let { dockItemAnimatedX[it] }
                 ?: (dockCell.centerX() + sideMargins.left).toFloat()
-            val drawableLeft = gridLoc[0] + (centerX - iconSize / 2f).roundToInt()
-            val drawableTop = gridLoc[1] + dockCellY + cellHeight - iconMargin - iconSize + sideMargins.top
+            val drawableLeft = gridLoc[0] + (centerX - dockIconSize / 2f).roundToInt()
+            val drawableTop = gridLoc[1] + dockCellY + cellHeight - iconMargin - dockIconSize + sideMargins.top
             return Rect(
                 drawableLeft,
                 drawableTop,
-                drawableLeft + iconSize,
-                drawableTop + iconSize
+                drawableLeft + dockIconSize,
+                drawableTop + dockIconSize
             )
         }
 
@@ -1860,7 +1935,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
         )
         val currentViewPosition = pager.getCurrentViewPositionInFullPageSpace() * width.toFloat()
         val pageOffset = (width * item.page - currentViewPosition).roundToInt()
-        val drawableLeft = gridLoc[0] + cell.left + sideMargins.left + iconMargin + pageOffset
+        val drawableLeft = gridLoc[0] + cell.centerX() + sideMargins.left - iconSize / 2 + pageOffset
         val drawableTop = gridLoc[1] + cell.top + sideMargins.top + iconMargin
         val labelExtra = if (item.title.isNotEmpty() && context.config.showHomeAppLabels) {
             (2 * (textPaint.fontMetrics.bottom - textPaint.fontMetrics.top)).roundToInt() + labelSideMargin
@@ -1998,7 +2073,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
         val idx = otherDocked.indexOfFirst { it.id == item.id }
         if (idx < 0) return item.left
 
-        if (isDraggingOverDock() && otherDocked.size < 5) {
+        if (isDraggingOverDock() && otherDocked.size < maxDockItems) {
             val targetTotal = otherDocked.size + 1
             val hoverSlot = getDockHoverSlot(targetTotal)
             return if (idx < hoverSlot) idx else idx + 1
@@ -2007,39 +2082,49 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
         }
     }
 
-    fun getDockCellRect(col: Int, totalCols: Int): Rect {
-        val total = max(1, min(5, totalCols))
+    private fun getDockIconSize(totalCols: Int): Int {
+        val total = max(1, min(maxDockItems, totalCols))
         val dockCellWidth = getFakeWidth() / total
+        val maxByHeight = (cellHeight - 2 * iconMargin).coerceAtLeast(16)
+        val dockHorizontalPad = (iconMargin * 0.8f).roundToInt().coerceAtLeast(4)
+        val maxByWidth = (dockCellWidth - dockHorizontalPad).coerceAtLeast(16)
+        return min(iconSize, min(maxByHeight, maxByWidth)).coerceAtLeast(16)
+    }
+
+    fun getDockCellRect(col: Int, totalCols: Int): Rect {
+        val total = max(1, min(maxDockItems, totalCols))
+        val dockCellWidth = getFakeWidth() / total
+        val dockStartX = (getFakeWidth() - dockCellWidth * total) / 2
         val extraXMargin = if (dockCellWidth > cellHeight) {
             (dockCellWidth - cellHeight) / 2
         } else {
             0
         }
         return Rect(
-            col * dockCellWidth + extraXMargin,
+            dockStartX + col * dockCellWidth + extraXMargin,
             dockCellY,
-            (col + 1) * dockCellWidth - extraXMargin,
+            dockStartX + (col + 1) * dockCellWidth - extraXMargin,
             dockCellY + cellHeight
         )
     }
 
-    private fun Canvas.drawDockItemAt(item: HomeScreenGridItem, centerX: Float) {
+    private fun Canvas.drawDockItemAt(item: HomeScreenGridItem, centerX: Float, dockIconSize: Int) {
         val drawable = if (item.type == ITEM_TYPE_FOLDER) {
             item.toFolder().generateDrawable()
         } else {
             item.drawable?.constantState?.newDrawable()?.mutate()
         }
-        val drawableX = (centerX - iconSize / 2f).toInt()
-        val drawableY = dockCellY + cellHeight - iconMargin - iconSize + sideMargins.top
+        val drawableX = (centerX - dockIconSize / 2f).toInt()
+        val drawableY = dockCellY + cellHeight - iconMargin - dockIconSize + sideMargins.top
         drawable?.setBounds(
             drawableX,
             drawableY,
-            drawableX + iconSize,
-            drawableY + iconSize
+            drawableX + dockIconSize,
+            drawableY + dockIconSize
         )
         if (bouncingMenuItemId != null && item.id == bouncingMenuItemId) {
-            val pivotX = drawableX + iconSize / 2f
-            val pivotY = drawableY + iconSize / 2f
+            val pivotX = drawableX + dockIconSize / 2f
+            val pivotY = drawableY + dockIconSize / 2f
             withTranslation(0f, menuBounceOffsetY) {
                 withScale(menuBounceScale, menuBounceScale, pivotX, pivotY) {
                     drawable?.draw(this)
@@ -2301,7 +2386,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
 
     private fun HomeScreenGridItem.outOfBounds(): Boolean {
         return if (docked) {
-            left >= 5 || right >= 5
+            left >= maxDockItems || right >= maxDockItems
         } else {
             left >= columnCount
                 || right >= columnCount
@@ -2495,7 +2580,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
 
     private fun Canvas.drawItemInCell(item: HomeScreenGridItem, cell: Rect) {
         if (item.id != draggedItem?.id) {
-            val drawableX = cell.left + iconMargin
+            val drawableX = cell.centerX() - iconSize / 2
 
             val drawable = if (item.type == ITEM_TYPE_FOLDER) {
                 item.toFolder().generateDrawable()
@@ -2522,7 +2607,12 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                 )
 
                 if (item.id != draggedItem?.id && item.title.isNotEmpty() && context.config.showHomeAppLabels) {
-                    val textX = cell.left.toFloat() + labelSideMargin
+                    val maxTextWidth = if (item.parentId == null) {
+                        (cellWidth - 2 * labelSideMargin).coerceAtLeast(16)
+                    } else {
+                        (cell.width() - 2 * labelSideMargin).coerceAtLeast(16)
+                    }
+                    val textX = cell.centerX() - maxTextWidth / 2f
                     val textY = cell.top.toFloat() + iconSize + iconMargin + labelSideMargin
                     val textPaintToUse = if (item.parentId == null) {
                         textPaint
@@ -2535,7 +2625,7 @@ class HomeScreenGrid(context: Context, attrs: AttributeSet, defStyle: Int) :
                             0,
                             item.title.length,
                             textPaintToUse,
-                            cellWidth - 2 * labelSideMargin
+                            maxTextWidth
                         )
                         .setMaxLines(2)
                         .setEllipsize(TextUtils.TruncateAt.END)

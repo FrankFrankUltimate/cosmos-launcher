@@ -83,6 +83,7 @@ import org.fossify.home.extensions.roleManager
 import org.fossify.home.extensions.supportsDarkText
 import org.fossify.home.extensions.uninstallApp
 import org.fossify.home.fragments.MyFragment
+import org.fossify.home.helpers.DisplayProfileHelper
 import org.fossify.home.helpers.ITEM_TYPE_FOLDER
 import org.fossify.home.helpers.ITEM_TYPE_ICON
 import org.fossify.home.helpers.ITEM_TYPE_SHORTCUT
@@ -143,6 +144,9 @@ class MainActivity : SimpleActivity(), FlingListener {
         useDynamicTheme = false
 
         super.onCreate(savedInstanceState)
+        DisplayProfileHelper.syncDisplayProfile(this)
+        applyOrientationPreference()
+
         setContentView(binding.root)
         setupEdgeToEdge(
             padTopSystem = listOf(binding.allAppsFragment.root, binding.widgetsFragment.root),
@@ -248,9 +252,34 @@ class MainActivity : SimpleActivity(), FlingListener {
         binding.homeScreenGrid.root.appWidgetHost.startListening()
     }
 
+    private fun applyOrientationPreference() {
+        val desiredOrientation = when {
+            config.enableAutoRotate -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            config.initialBootLandscape -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (requestedOrientation != desiredOrientation) {
+            requestedOrientation = desiredOrientation
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         wasJustPaused = false
+        DisplayProfileHelper.syncDisplayProfile(this)
+        applyOrientationPreference()
+
+        val newScreenHeight = realScreenSize.y
+        if (mScreenHeight > 0 && newScreenHeight != mScreenHeight) {
+            val wasAllAppsExpanded = binding.allAppsFragment.root.y < mScreenHeight * 0.5f
+            val wasWidgetsExpanded = binding.widgetsFragment.root.y < mScreenHeight * 0.5f
+            mScreenHeight = newScreenHeight
+            binding.allAppsFragment.root.y = if (wasAllAppsExpanded) 0f else mScreenHeight.toFloat()
+            binding.widgetsFragment.root.y = if (wasWidgetsExpanded) 0f else mScreenHeight.toFloat()
+            mAllAppsFragmentY = binding.allAppsFragment.root.y.toInt()
+            mWidgetsFragmentY = binding.widgetsFragment.root.y.toInt()
+        }
+
         refreshWallpaperSupportsDarkText()
         Handler(Looper.getMainLooper()).postDelayed({
             if (isAllAppsFragmentExpanded() || isWidgetsFragmentExpanded()) {
@@ -289,6 +318,7 @@ class MainActivity : SimpleActivity(), FlingListener {
             refreshLaunchers()
         }
 
+        binding.homeScreenGrid.root.updateDisplayProfile()
         binding.homeScreenGrid.root.resizeGrid(
             newRowCount = config.homeRowCount,
             newColumnCount = config.homeColumnCount
@@ -387,6 +417,22 @@ class MainActivity : SimpleActivity(), FlingListener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val wasAllAppsExpanded = isAllAppsFragmentExpanded()
+        val wasWidgetsExpanded = isWidgetsFragmentExpanded()
+
+        DisplayProfileHelper.syncDisplayProfile(this)
+        mScreenHeight = realScreenSize.y
+
+        binding.allAppsFragment.root.y = if (wasAllAppsExpanded) 0f else mScreenHeight.toFloat()
+        binding.widgetsFragment.root.y = if (wasWidgetsExpanded) 0f else mScreenHeight.toFloat()
+        mAllAppsFragmentY = binding.allAppsFragment.root.y.toInt()
+        mWidgetsFragmentY = binding.widgetsFragment.root.y.toInt()
+
+        binding.homeScreenGrid.root.updateDisplayProfile()
+        binding.homeScreenGrid.root.resizeGrid(
+            newRowCount = config.homeRowCount,
+            newColumnCount = config.homeColumnCount
+        )
         binding.allAppsFragment.root.onConfigurationChanged()
         binding.widgetsFragment.root.onConfigurationChanged()
     }

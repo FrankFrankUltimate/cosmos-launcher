@@ -29,6 +29,7 @@ import org.fossify.home.activities.SimpleActivity
 import org.fossify.home.databinding.ItemLauncherLabelBinding
 import org.fossify.home.extensions.animateScale
 import org.fossify.home.extensions.config
+import org.fossify.home.helpers.DisplayProfileHelper
 import org.fossify.home.interfaces.AllAppsListener
 import org.fossify.home.models.CustomDrawerOrderStore
 import org.fossify.home.models.DrawerItem
@@ -43,6 +44,7 @@ class DrawerItemsAdapter(
     private var textColor = activity.getProperTextColor()
     var iconPadding = 0
         private set
+    private var iconBoxPx = 0
 
     var hiddenStableId: String? = null
         @SuppressLint("NotifyDataSetChanged")
@@ -92,10 +94,20 @@ class DrawerItemsAdapter(
         super.submitList(list.toList(), commitCallback)
     }
 
+    @SuppressLint("NotifyDataSetChanged")
+    fun refreshLayoutMetrics() {
+        val prevBox = iconBoxPx
+        val prevPadding = iconPadding
+        calculateIconWidth()
+        if (prevBox != iconBoxPx || prevPadding != iconPadding) {
+            notifyDataSetChanged()
+        }
+    }
+
     private fun calculateIconWidth() {
-        val currentColumnCount = activity.config.drawerColumnCount.coerceAtLeast(1)
-        val iconWidth = activity.realScreenSize.x / currentColumnCount
-        iconPadding = (iconWidth * 0.1f).toInt()
+        val metrics = DisplayProfileHelper.getDrawerIconMetrics(activity)
+        iconBoxPx = metrics.iconBoxPx
+        iconPadding = metrics.iconPaddingPx
     }
 
     private fun isDarkTheme(): Boolean {
@@ -168,6 +180,13 @@ class DrawerItemsAdapter(
                 binding.launcherIcon.background = null
             }
 
+            val lp = binding.launcherIcon.layoutParams
+            if (lp != null && iconBoxPx > 0 && (lp.width != iconBoxPx || lp.height != iconBoxPx)) {
+                lp.width = iconBoxPx
+                lp.height = iconBoxPx
+                binding.launcherIcon.layoutParams = lp
+            }
+
             val labelText = when (item) {
                 is DrawerItem.App -> item.title
                 is DrawerItem.Folder -> item.title.ifBlank { activity.getString(R.string.folder) }
@@ -207,11 +226,11 @@ class DrawerItemsAdapter(
                 is DrawerItem.Folder -> {
                     Glide.with(activity).clear(binding.launcherIcon)
                     binding.launcherIcon.tag = null
-                    val iconWidth = (activity.realScreenSize.x / activity.config.drawerColumnCount.coerceAtLeast(1)) - iconPadding * 2
+                    val iconWidth = (iconBoxPx - iconPadding * 2).coerceAtLeast(64)
                     val folderDrawable = CustomDrawerOrderStore.createDrawerFolderDrawable(
                         context = activity,
                         apps = item.apps,
-                        sizePx = iconWidth.coerceAtLeast(96),
+                        sizePx = iconWidth,
                         isDark = isDarkTheme()
                     )
                     binding.launcherIcon.setImageDrawable(folderDrawable)

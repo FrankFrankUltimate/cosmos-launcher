@@ -66,6 +66,8 @@ import org.fossify.home.extensions.config
 import org.fossify.home.extensions.getDrawableForPackageName
 import org.fossify.home.extensions.launchApp
 import org.fossify.home.extensions.setupDrawerBackground
+import org.fossify.home.helpers.DeviceTier
+import org.fossify.home.helpers.DisplayProfileHelper
 import org.fossify.home.helpers.ITEM_TYPE_FOLDER
 import org.fossify.home.helpers.ITEM_TYPE_ICON
 import org.fossify.home.helpers.REQUEST_SPEECH_RECOGNIZE
@@ -173,6 +175,7 @@ class AllAppsFragment(
         setupTopOverflowMenu()
         setupSearchPillListeners()
         setupViewPager()
+        updateResponsiveLayout()
 
         binding.allAppsGrid.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
@@ -227,12 +230,15 @@ class AllAppsFragment(
 
     private fun updateDropHomeZonesInsets() {
         val density = resources.displayMetrics.density
+        val isLandscape = DisplayProfileHelper.isLandscape(context)
+        val baseTopHeightDp = if (isLandscape) 54f else 72f
+        val baseBottomHeightDp = if (isLandscape) 58f else 76f
         clipToPadding = false
         val effectiveTopInset = max(topInsetPx, paddingTop)
         binding.drawerDropHomeTop.setPadding(0, effectiveTopInset, 0, 0)
         val topParams = binding.drawerDropHomeTop.layoutParams as? LayoutParams
         if (topParams != null) {
-            val targetHeight = (72 * density).toInt() + effectiveTopInset
+            val targetHeight = (baseTopHeightDp * density).toInt() + effectiveTopInset
             if (topParams.topMargin != -effectiveTopInset || topParams.height != targetHeight) {
                 topParams.topMargin = -effectiveTopInset
                 topParams.height = targetHeight
@@ -240,7 +246,7 @@ class AllAppsFragment(
             }
         }
 
-        val bottomZoneHeight = (76 * density).toInt() + bottomInsetPx
+        val bottomZoneHeight = (baseBottomHeightDp * density).toInt() + bottomInsetPx
         binding.drawerDropHomeBottom.setPadding(0, 0, 0, bottomInsetPx)
         if (binding.drawerDropHomeBottom.layoutParams.height != bottomZoneHeight) {
             binding.drawerDropHomeBottom.layoutParams = binding.drawerDropHomeBottom.layoutParams.apply {
@@ -312,7 +318,8 @@ class AllAppsFragment(
 
     private fun setupFolderOverlay() {
         val act = activity ?: return
-        binding.drawerFolderGrid.layoutManager = MyGridLayoutManager(act, 3)
+        val folderCols = DisplayProfileHelper.getFolderColumnCount(context)
+        binding.drawerFolderGrid.layoutManager = MyGridLayoutManager(act, folderCols)
         binding.drawerFolderGrid.itemAnimator = null
 
         folderAdapter = LaunchersAdapter(act, this) { clicked ->
@@ -471,7 +478,8 @@ class AllAppsFragment(
         }
     }
 
-    private fun getPageSize(): Int = pagerAdapter?.pageSize ?: (5 * context.config.drawerColumnCount).coerceAtLeast(1)
+    private fun getPageSize(): Int =
+        pagerAdapter?.pageSize ?: (DisplayProfileHelper.getDrawerRowCount(context) * context.config.drawerColumnCount).coerceAtLeast(1)
 
     private fun initializeCustomPagesFromLaunchers() {
         val pageSize = getPageSize()
@@ -692,29 +700,108 @@ class AllAppsFragment(
         }
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    fun onResume() {
-        setupSearchPillTheme()
-        currentSortOrder = context.config.drawerSortOrder
+    private fun updateResponsiveLayout(): Boolean {
+        val density = resources.displayMetrics.density
+        val dm = resources.displayMetrics
+        val screenWidth = context.realScreenSize.x.coerceAtLeast(dm.widthPixels).coerceAtLeast(1)
+        val tier = DisplayProfileHelper.detectDeviceTier(context)
+        val isTablet = tier != DeviceTier.PHONE
+
+        val pillLp = binding.searchPillCard.layoutParams as? LayoutParams
+        if (pillLp != null) {
+            val defaultMarginH = (24f * density).toInt()
+            val maxPillWidth = (540f * density).toInt()
+            val targetWidth = if (isTablet || screenWidth > maxPillWidth + defaultMarginH * 2) {
+                min(screenWidth - defaultMarginH * 2, maxPillWidth)
+            } else {
+                ViewGroup.LayoutParams.MATCH_PARENT
+            }
+            pillLp.addRule(CENTER_HORIZONTAL)
+            if (pillLp.width != targetWidth) {
+                pillLp.width = targetWidth
+                binding.searchPillCard.layoutParams = pillLp
+            }
+        }
+
+        val folderCardLp = binding.drawerFolderCard.layoutParams
+        if (folderCardLp != null) {
+            val targetFolderWidth = if (isTablet) {
+                min((screenWidth * 0.85f).toInt(), (440f * density).toInt())
+            } else {
+                min(
+                    (screenWidth - (40f * density).toInt()).coerceAtLeast((240f * density).toInt()),
+                    (320f * density).toInt()
+                )
+            }
+            if (folderCardLp.width != targetFolderWidth) {
+                folderCardLp.width = targetFolderWidth
+                binding.drawerFolderCard.layoutParams = folderCardLp
+            }
+        }
+
+        val folderCols = DisplayProfileHelper.getFolderColumnCount(context)
+        val folderLm = binding.drawerFolderGrid.layoutManager as? MyGridLayoutManager
+        if (folderLm != null && folderLm.spanCount != folderCols) {
+            folderLm.spanCount = folderCols
+        }
+        folderAdapter?.refreshLayoutMetrics()
+
+        val pagerHorizPad = when (tier) {
+            DeviceTier.PHONE -> 0
+            DeviceTier.TABLET_8_INCH -> (20f * density).toInt()
+            DeviceTier.TABLET_11_INCH -> (32f * density).toInt()
+        }
+        if (binding.allAppsViewPager.paddingLeft != pagerHorizPad || binding.allAppsViewPager.paddingRight != pagerHorizPad) {
+            binding.allAppsViewPager.setPadding(pagerHorizPad, 0, pagerHorizPad, 0)
+        }
+        if (binding.allAppsGrid.paddingLeft != pagerHorizPad || binding.allAppsGrid.paddingRight != pagerHorizPad) {
+            binding.allAppsGrid.setPadding(
+                pagerHorizPad,
+                binding.allAppsGrid.paddingTop,
+                pagerHorizPad,
+                binding.allAppsGrid.paddingBottom
+            )
+        }
+
+        updateDropHomeZonesInsets()
+
         val currentColumns = context.config.drawerColumnCount
-        if (pagerAdapter?.columnCount != currentColumns) {
-            pagerAdapter?.columnCount = currentColumns
-            refreshPagerFromCurrentData(keepCurrentPage = true)
+        val currentRows = DisplayProfileHelper.getDrawerRowCount(context)
+        var gridSpecChanged = false
+        pagerAdapter?.let { adapter ->
+            if (adapter.columnCount != currentColumns || adapter.rowsCount != currentRows) {
+                adapter.columnCount = currentColumns
+                adapter.rowsCount = currentRows
+                gridSpecChanged = true
+            }
         }
 
         val gridLayoutManager = binding.allAppsGrid.layoutManager as? MyGridLayoutManager
         if (gridLayoutManager != null && gridLayoutManager.spanCount != currentColumns) {
             gridLayoutManager.spanCount = currentColumns
-            searchAdapter?.notifyDataSetChanged()
+        }
+        searchAdapter?.refreshLayoutMetrics()
+        return gridSpecChanged
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun onResume() {
+        setupSearchPillTheme()
+        currentSortOrder = context.config.drawerSortOrder
+        val layoutChanged = updateResponsiveLayout()
+        if (layoutChanged) {
+            if (currentSortOrder == SORT_CUSTOM_ORDER && launchers.isNotEmpty()) {
+                reconcileCustomPagesWithLaunchers()
+            }
+            refreshPagerFromCurrentData(keepCurrentPage = true)
         }
     }
 
     fun onConfigurationChanged() {
-        val currentColumns = context.config.drawerColumnCount
-        pagerAdapter?.columnCount = currentColumns
-        val gridLayoutManager = binding.allAppsGrid.layoutManager as? MyGridLayoutManager
-        gridLayoutManager?.spanCount = currentColumns
-
+        val layoutChanged = updateResponsiveLayout()
+        if (layoutChanged && currentSortOrder == SORT_CUSTOM_ORDER && launchers.isNotEmpty()) {
+            reconcileCustomPagesWithLaunchers()
+        }
         setupViews()
         refreshPagerFromCurrentData(keepCurrentPage = true)
     }
@@ -1277,6 +1364,7 @@ class AllAppsFragment(
             if (pagerAdapter == null) {
                 setupViewPager()
             }
+            updateResponsiveLayout()
             sortAndRefreshLaunchers()
             currentlyOpenFolder?.let { open ->
                 val updated = customPages.flatten().filterIsInstance<DrawerItem.Folder>().firstOrNull { it.id == open.id }

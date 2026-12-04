@@ -26,6 +26,7 @@ import org.fossify.home.activities.SimpleActivity
 import org.fossify.home.databinding.ItemLauncherLabelBinding
 import org.fossify.home.extensions.animateScale
 import org.fossify.home.extensions.config
+import org.fossify.home.helpers.DisplayProfileHelper
 import org.fossify.home.interfaces.AllAppsListener
 import org.fossify.home.models.AppLauncher
 
@@ -38,6 +39,7 @@ class LaunchersAdapter(
 
     private var textColor = activity.getProperTextColor()
     private var iconPadding = 0
+    private var iconBoxPx = 0
 
     init {
         setHasStableIds(true)
@@ -70,10 +72,20 @@ class LaunchersAdapter(
         super.submitList(list)
     }
 
+    @SuppressLint("NotifyDataSetChanged")
+    fun refreshLayoutMetrics() {
+        val prevBox = iconBoxPx
+        val prevPadding = iconPadding
+        calculateIconWidth()
+        if (prevBox != iconBoxPx || prevPadding != iconPadding) {
+            notifyDataSetChanged()
+        }
+    }
+
     private fun calculateIconWidth() {
-        val currentColumnCount = activity.config.drawerColumnCount
-        val iconWidth = activity.realScreenSize.x / currentColumnCount
-        iconPadding = (iconWidth * 0.1f).toInt()
+        val metrics = DisplayProfileHelper.getDrawerIconMetrics(activity)
+        iconBoxPx = metrics.iconBoxPx
+        iconPadding = metrics.iconPaddingPx
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -89,6 +101,12 @@ class LaunchersAdapter(
         fun bindView(launcher: AppLauncher): View {
             val binding = ItemLauncherLabelBinding.bind(itemView)
             itemView.apply {
+                val lp = binding.launcherIcon.layoutParams
+                if (lp != null && iconBoxPx > 0 && (lp.width != iconBoxPx || lp.height != iconBoxPx)) {
+                    lp.width = iconBoxPx
+                    lp.height = iconBoxPx
+                    binding.launcherIcon.layoutParams = lp
+                }
                 binding.launcherLabel.text = launcher.title
                 binding.launcherLabel.setTextColor(textColor)
                 binding.launcherLabel.beVisibleIf(activity.config.showDrawerAppLabels)

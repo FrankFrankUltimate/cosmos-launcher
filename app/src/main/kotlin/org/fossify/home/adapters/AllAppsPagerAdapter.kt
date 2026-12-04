@@ -10,6 +10,7 @@ import org.fossify.commons.views.MyGridLayoutManager
 import org.fossify.home.R
 import org.fossify.home.activities.MainActivity
 import org.fossify.home.extensions.config
+import org.fossify.home.helpers.DisplayProfileHelper
 import org.fossify.home.interfaces.AllAppsListener
 import org.fossify.home.models.DrawerItem
 
@@ -29,11 +30,20 @@ class AllAppsPagerAdapter(
     var columnCount: Int = activity.config.drawerColumnCount
         @SuppressLint("NotifyDataSetChanged")
         set(value) {
-            field = value
-            notifyDataSetChanged()
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
         }
 
-    val rowsCount: Int = 5
+    var rowsCount: Int = DisplayProfileHelper.getDrawerRowCount(activity)
+        @SuppressLint("NotifyDataSetChanged")
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
 
     val pageSize: Int
         get() = (rowsCount * columnCount).coerceAtLeast(1)
@@ -120,6 +130,7 @@ class AllAppsPagerAdapter(
             adapter.hiddenStableId = hiddenStableId
             adapter.highlightedTargetStableId = highlightedTargetStableId
             adapter.updateTextColor(activity.getProperTextColor())
+            adapter.refreshLayoutMetrics()
             adapter.submitDrawerList(pageItems)
         }
     }

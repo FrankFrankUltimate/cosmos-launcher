@@ -17,6 +17,13 @@ const val SHOW_DRAWER_APP_LABELS = "show_drawer_app_labels"
 const val SHOW_HOME_APP_LABELS = "show_home_app_labels"
 const val DRAWER_SORT_ORDER = "drawer_sort_order"
 const val DRAWER_CUSTOM_ORDER = "drawer_custom_order"
+const val ENABLE_AUTO_ROTATE = "enable_auto_rotate"
+const val INITIAL_BOOT_LANDSCAPE = "initial_boot_landscape"
+const val WAS_DISPLAY_PROFILE_INIT = "was_display_profile_init"
+const val LAST_DEVICE_TIER = "last_device_tier"
+const val LAST_IS_LANDSCAPE = "last_is_landscape"
+const val HOME_GRID_CUSTOMIZED = "home_grid_customized"
+const val DRAWER_COLS_CUSTOMIZED = "drawer_cols_customized"
 
 // default home screen grid size
 const val ROW_COUNT = 6
@@ -25,6 +32,10 @@ const val MIN_ROW_COUNT = 2
 const val MAX_ROW_COUNT = 15
 const val MIN_COLUMN_COUNT = 2
 const val MAX_COLUMN_COUNT = 15
+
+const val MAX_DOCK_ITEMS_PHONE = 5
+const val MAX_DOCK_ITEMS_TABLET_8 = 10
+const val MAX_DOCK_ITEMS_TABLET_11 = 15
 
 const val UNINSTALL_APP_REQUEST_CODE = 50
 const val REQUEST_CONFIGURE_WIDGET = 51

@@ -42,6 +42,7 @@ class SettingsActivity : SimpleActivity() {
         setupCustomizeColors()
         setupUseEnglish()
         setupDoubleTapToLock()
+        setupEnableAutoRotate()
         setupCloseAppDrawerOnOtherAppOpen()
         setupOpenKeyboardOnAppDrawer()
         setupDrawerColumnCount()
@@ -113,6 +114,14 @@ class SettingsActivity : SimpleActivity() {
         }
     }
 
+    private fun setupEnableAutoRotate() {
+        binding.settingsEnableAutoRotate.isChecked = config.enableAutoRotate
+        binding.settingsEnableAutoRotateHolder.setOnClickListener {
+            binding.settingsEnableAutoRotate.toggle()
+            config.enableAutoRotate = binding.settingsEnableAutoRotate.isChecked
+        }
+    }
+
     private fun setupOpenKeyboardOnAppDrawer() {
         binding.settingsOpenKeyboardOnAppDrawerHolder.beVisibleIf(config.showSearchBar)
         binding.settingsOpenKeyboardOnAppDrawer.isChecked = config.autoShowKeyboardInAppDrawer
@@ -149,6 +158,7 @@ class SettingsActivity : SimpleActivity() {
             RadioGroupDialog(this, items, currentColumnCount) {
                 val newColumnCount = it as Int
                 if (currentColumnCount != newColumnCount) {
+                    config.drawerColsCustomized = true
                     config.drawerColumnCount = newColumnCount
                     setupDrawerColumnCount()
                 }
@@ -193,6 +203,7 @@ class SettingsActivity : SimpleActivity() {
             RadioGroupDialog(this, items, currentRowCount) {
                 val newRowCount = it as Int
                 if (currentRowCount != newRowCount) {
+                    config.homeGridCustomized = true
                     config.homeRowCount = newRowCount
                     setupHomeRowCount()
                 }
@@ -219,6 +230,7 @@ class SettingsActivity : SimpleActivity() {
             RadioGroupDialog(this, items, currentColumnCount) {
                 val newColumnCount = it as Int
                 if (currentColumnCount != newColumnCount) {
+                    config.homeGridCustomized = true
                     config.homeColumnCount = newColumnCount
                     setupHomeColumnCount()
                 }
